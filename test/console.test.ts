@@ -82,10 +82,75 @@ describe('native console', () => {
     const actions = out.log.mock.calls.at(-1)![2]
     const key = Object.keys(actions).find((k) => k.startsWith('ram'))!
     void actions[key]
-    await Promise.resolve()
+    await vi.waitFor(() => expect(ui.frame.loading).toBe(false))
     expect(ui.state.$pro).toBe(true)
     ui.render(examples.Laptops)
     void actions[key]
     expect(ui.state.$pro).toBe(false)
   })
+})
+
+describe('streaming regressions', () => {
+  for (const [name, source] of Object.entries(examples)) {
+    it('matches the final ' + name + ' frame even with single-character chunks', async () => {
+      const { ui, out } = setup()
+      const batch = setup().ui
+      batch.render(source)
+      await ui.stream([...source])
+      await vi.waitFor(() => expect(ui.frame.loading).toBe(false))
+      expect(ui.errors).toEqual([])
+      expect(ui.frame.blocks).toEqual(batch.frame.blocks)
+      if (name === 'Traffic' || name === 'Laptops') {
+        expect(out.table).toHaveBeenCalledTimes(1)
+        expect(
+          out.log.mock.calls.filter((c) => String(c[1]).includes('data:image/svg+xml;base64,')),
+        ).toHaveLength(1)
+      }
+      ui.destroy()
+      batch.destroy()
+    })
+  }
+  it('keeps duplicate text while forward references insert earlier siblings', async () => {
+    const { ui, out } = setup()
+    await ui.stream([
+      'root = Stack([a,b,c])\nb = TextContent("B")\n',
+      'a = TextContent("A")\n',
+      'c = TextContent("B")',
+    ])
+    expect(out.log.mock.calls.map((c) => c[2])).toEqual(['B', 'A', 'B'])
+  })
+  it('waits for balanced multiline expressions and locks controls mid-stream', async () => {
+    const { ui, out } = setup()
+    async function* chunks() {
+      yield 'root = Stack([b,t])\nb = Button("Wait")\n'
+      await expect(ui.click('b')).rejects.toThrow('locked')
+      yield 't = Table([\nCol("A",[1]),\n'
+      expect(out.table).not.toHaveBeenCalled()
+      yield 'Col("B",[2])])\n'
+    }
+    await ui.stream(chunks())
+    expect(out.table).toHaveBeenCalledTimes(1)
+    expect(out.table.mock.calls[0][0]).toEqual([{ A: 1, B: 2 }])
+  })
+})
+
+it('does not activate a partially streamed form on transport failure', async () => {
+  const { ui } = setup()
+  async function* broken() {
+    yield 'root = Button("Send")\n'
+    throw new Error('Network closed')
+  }
+  await expect(ui.stream(broken())).rejects.toThrow('Network closed')
+  await expect(ui.click('root')).rejects.toThrow('Unknown control')
+  expect(ui.frame.blocks).toHaveLength(0)
+})
+
+it('only paints local raster data, and leaves remote images as links', () => {
+  const { ui } = setup()
+  ui.render('root = Image("Dot","data:image/png;base64,AAAA")')
+  expect(ui.frame.blocks[0].kind).toBe('image')
+  ui.render('root = Image("Dot","https://example.org/dot.png")')
+  expect(ui.frame.blocks[0]).toMatchObject({ kind: 'text', text: 'Dot  https://example.org/dot.png' })
+  ui.render('root = Image("Dot","data:image/svg+xml;base64,AAAA")')
+  expect(ui.frame.blocks[0]).toMatchObject({ kind: 'text', text: 'Dot' })
 })

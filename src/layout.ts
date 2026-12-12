@@ -19,6 +19,7 @@ export type Tone =
 export type Block =
   | { kind: 'text'; text: string; tone: Tone }
   | { kind: 'table'; rows: Record<string, string | number>[] }
+  | { kind: 'image'; url: string; alt: string }
   | { kind: 'chart'; svg: string; lines: string[] }
   | { kind: 'control'; label: string; id: string; selected: boolean; input?: boolean }
 export interface Control {
@@ -54,12 +55,23 @@ export function layout(
   view: RendererView,
   local: Map<string, unknown>,
   loading = false,
+  pending?: ReadonlySet<string>,
 ): Frame {
   const blocks: Block[] = []
   const controls: Control[] = []
   function line(value: unknown, tone: Tone = 'text') {
     const text = str(value)
     if (text) blocks.push({ kind: 'text', text, tone })
+  }
+  function image(src: unknown, alt: string) {
+    // No network requests from generated code. Only local raster data can become CSS.
+    if (
+      typeof src === 'string' &&
+      src.length < 1_500_000 &&
+      /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(src)
+    ) {
+      blocks.push({ kind: 'image', url: src, alt })
+    } else line(words(alt, typeof src === 'string' && /^https?:\/\//i.test(src) ? src : ''), 'accent')
   }
   function control(
     id: string,
@@ -170,6 +182,21 @@ export function layout(
     const p: Props = node.props,
       type = node.typeName,
       id = node.statementId ?? node.componentId ?? type
+    if (
+      pending?.has(id) &&
+      ![
+        'Stack',
+        'Card',
+        'Form',
+        'FormControl',
+        'Buttons',
+        'Tabs',
+        'TabItem',
+        'Accordion',
+        'AccordionItem',
+      ].includes(type)
+    )
+      return
     const children = (v: unknown) => visit(v, form)
     const bound = (v: unknown) => (isReactiveAssign(v) ? view.store.get(v.target) : v)
     const input = field(node, view, form)
@@ -241,10 +268,10 @@ export function layout(
       case 'ImageTextLarge':
       case 'Image':
       case 'ImageBlock':
-        line(words(p.title ?? p.alt ?? 'Image', p.subtitle, p.src), 'accent')
+        image(p.src, words(p.title ?? p.alt ?? 'Image', p.subtitle))
         break
       case 'ImageGallery':
-        for (const img of list(p.images)) line(words(img.alt, img.src, img.details), 'accent')
+        for (const img of list(p.images)) image(img.src, words(img.alt ?? 'Image', img.details))
         break
       case 'Table':
         table(list(p.columns), form)
@@ -381,7 +408,7 @@ export function layout(
       case 'ContextCardItem':
       case 'VisualCardItem':
         children([p.title, p.body, p.tag])
-        line(words(p.bgImageAlt, p.bgImageSrc), 'muted')
+        if (p.bgImageSrc) image(p.bgImageSrc, p.bgImageAlt ?? 'Image')
         break
       case 'CompositeCardItem':
         children([p.header, p.body, p.footer?.price, p.footer?.button])

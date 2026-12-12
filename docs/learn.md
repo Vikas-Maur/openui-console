@@ -1,0 +1,147 @@
+# How OpenUI Console works
+
+A renderer translates a description of an interface into something a person can see and use. Our input is OpenUI Lang. Our output is a sequence of browser console calls. A language model can write the input, but we can also write it ourselves. That makes the renderer easy to test.
+
+Open the offline playground in Chromium. Keep the Console tab open while trying these examples. Everything below uses the playground’s existing `ui` object.
+
+## 1. Start with a string
+
+```js
+ui.render('root = CardHeader("Departures", "Platform 2")')
+```
+
+The text inside the quotes belongs to OpenUI Lang. JavaScript passes that string to the renderer. The parser reads `CardHeader` as a component name and looks up its arguments. The first one is the title and the second is the subtitle.
+
+```text
+CardHeader("Departures", "Platform 2")
+                 ↓
+{ typeName: "CardHeader", props: { title: "Departures", subtitle: "Platform 2" } }
+```
+
+That abbreviated object is an **element node**. A node can contain other nodes. The collection forms a tree. A card with a header and a table has a parent and two children.
+
+The parser gets those argument names from [the component spec](../src/spec.json). We exported it once from OpenUI’s reference library with [a small script](../scripts/spec.mjs). The browser loads the data without importing React. [library.ts](../src/library.ts) also restores the binding annotations that JSON Schema drops. A bound input needs to know which variable it can write to, even if two variables currently have the same value.
+
+## 2. Turn a tree into console output
+
+Inspect `ui.frame.blocks`. The header produces two entries, one heading and one muted subtitle.
+
+```text
+OpenUI source → element tree → display blocks
+```
+
+[layout.ts](../src/layout.ts) walks the tree. It translates a header into text, combines column arrays into rows for a table, and asks [charts.ts](../src/charts.ts) for a chart. The resulting **frame** holds display blocks and a separate list of controls. Each control has an ID and a function to run.
+
+```text
+OpenUI source → element tree → display blocks → console.log / console.table
+```
+
+[output.ts](../src/output.ts) owns the native output. The playground also passes the frame to [preview.ts](../demo/preview.ts). That code draws a page preview so you can inspect an example before opening DevTools. Delete the entire demo directory and the renderer library still has its console output.
+
+Try a console styling instruction directly.
+
+```js
+console.log("%c%s", "color:#a78bfa;font-weight:bold", "Departures")
+```
+
+The first argument is a format string. The browser reads `%c` as a CSS argument and `%s` as text. Passing the generated text separately means an accidental format code in a component label stays data.
+
+## 3. Make it respond
+
+```js
+ui.render(`root = Card([title, Buttons([add, reset])])
+$count = 1
+title = CardHeader("Passengers " + $count)
+add = Button("Add passenger", @Set($count, $count + 1))
+reset = Button("Start over", @Reset($count))`)
+await ui.click("add")
+ui.state
+```
+
+You should see **Passengers 2**. Here is what changed.
+
+```text
+OpenUI source → element tree → display blocks → DevTools
+                     ↑                             │
+                  $count ← @Set ← ui.click("add") ─┘
+```
+
+- `add` names a statement. The renderer uses that name as the button ID. `ui.help()` lists the active IDs. You can also use a label or a one-based control number.
+- `$count` is state. Its current value lives in a store owned by the OpenUI runtime. The declaration supplies the starting value. `@Reset` restores it.
+- [index.ts](../src/index.ts) finds the control and calls its function. The runtime evaluates `@Set`, updates the store and notifies subscribers. A microtask groups notifications before the next paint.
+- The initial paint reads the runtime again after mounting and committing. This gives the runtime time to seed declared defaults before our first log entry. Otherwise we could print a wrong value and have no way to remove just that line.
+
+Run `ui.patch('title = CardHeader("Group size " + $count)')`. The label changes and the count stays at 2. A patch merges statements into the current program. A new `ui.render` starts a fresh session.
+
+### Why the mouse works
+
+A browser page cannot attach a click listener to a console label. JavaScript objects can have **getters**, properties that run a function when someone reads them. Chromium shows these as `(…)` inside an expanded object. Expand **Actions** and click the dots beside `reset`. That requests the property’s value and runs the action. Expanding the object alone does not press a button.
+
+Each new program increments a revision number. An old getter checks that revision before invoking a control, so yesterday’s printed button cannot trigger a new program with the same ID. Treat getters as active code. Inspecting a property can have side effects.
+
+## 4. Stream an answer in pieces
+
+```js
+async function* answer() {
+  yield 'root = Card([h, t])\n'
+  yield 'h = CardHeader("Seat'
+  await new Promise(resolve => setTimeout(resolve, 500))
+  yield 's")\nt = Table([names, prices])\n'
+  yield 'names = Col("Seat", ["A", "B"])\n'
+  await new Promise(resolve => setTimeout(resolve, 900))
+  yield 'prices = Col("Price", [20, 25])'
+}
+await ui.stream(answer())
+```
+
+An async generator returns pieces over time. The first chunk names `h` and `t` before their definitions arrive. These are **forward references**. The next chunk ends inside a quoted word. Printing each chunk immediately would put broken syntax in the console.
+
+The stream loop buffers text through a newline and checks whether the expression is balanced. The final pass accepts a last line without a newline. OpenUI’s streaming parser resolves the available references. [stream.ts](../src/stream.ts) also tracks which statements depend on missing values. The header can appear while the table is waiting for prices. Without this check the runtime could return a valid-looking one-column table, and the console would keep both versions.
+
+During streaming the printer counts matching blocks from the previous frame. This matters when an earlier sibling arrives late. If the previous frame contained B and the next contains A, B, the printer adds A once. If the next contains A, B, B, it adds the second B. After the stream finishes, ordinary interactions compare blocks by their position. Use `ui.replay()` whenever you want a full snapshot in source order.
+
+Controls stay locked during generation. Starting a new render supersedes stale chunks. If the iterator throws, the renderer discards the partial form. The host supplying a network stream still owns network cancellation.
+
+## 5. Reproduce the narrow console problem
+
+Run `ui.demo("Traffic")`. Open the console sidebar and resize DevTools. Page JavaScript cannot read the width of the DevTools message column. A picture assembled from carefully spaced text can wrap one row at a time when that column shrinks.
+
+Our chart is one SVG image. The chart code calculates the axes and paths, escapes labels and encodes the SVG as UTF-8 bytes and then base64. We tested percent-encoded URLs too. Chromium displayed those in the page preview but removed the image from its console CSS. Base64 worked in both.
+
+The printer gives a single styled space percentage-based padding with a pixel ceiling. The background uses `contain`, which scales the image to fit. The DevTools layout engine knows the available width even though our page cannot measure it. Small panes still make labels hard to read.
+
+```js
+ui.mode("compact")
+ui.mode("standard")
+ui.mode("wide")
+```
+
+Compact mode prints chart summaries and labeled rows. The other two modes use native tables because DevTools provides inspection and column sorting. The tradeoff is that Chrome controls how many columns fit.
+
+## 6. Follow a form and an asynchronous tool
+
+```js
+ui.demo("Booking")
+await ui.click("submit") // expected to reject while required inputs are empty
+```
+
+Then run these lines separately.
+
+```js
+ui.fill("email", "reader@example.org")
+ui.fill("topic", "tools")
+await ui.click("submit")
+ui.state
+```
+
+[fields.ts](../src/fields.ts) converts input into field values. A bound input writes to a state variable. An ordinary field writes under the form name. Submitting checks that form’s fields before calling the runtime. The booking action updates local state and emits an event to the host. The demo sends no email. Use sample data because browser console history can retain what you type.
+
+Now run `ui.demo("Queries")`, then `await ui.click("west")`. The region changes. The runtime sees that the query arguments changed and asks the registered health function for new data. After 350 ms it updates the latency. The [demo](../demo/main.ts) supplies that function locally. A real app supplies its own trusted functions and checks permissions on the server.
+
+## 7. Read the results like a reviewer
+
+The [official fixture format](../conformance/fixtures/1.0/README.md) separates a program’s evaluated result from what happens when someone interacts with it. We check 59 upstream cases and replay the 12 with interactions through both a reference driver and this console adapter. Multiple checks use the same source case. The [conformance report](../conformance/README.md) explains the counts.
+
+The upstream fixtures use a small test library. Our [catalog tests](../test/catalog.test.ts) instead run one example for every name in the 82-component reference catalog. Some names are helpers such as `Series` inside a chart. Passing these examples establishes a working rendering path for each name. It cannot establish every combination of props or pixel parity with a web layout.
+
+To make a small change yourself, try `ui.component("PieChart")`. Edit the three values in the source panel and click Run. Then change `PieChart` to `RadialChart` and run it again. The data stays the same. The component name selects a different drawing algorithm. That is the renderer’s job.

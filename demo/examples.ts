@@ -5,7 +5,7 @@ $range = "7d"
 header = CardHeader("Site traffic", "Unique visitors")
 days = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]
 week = [1240, 2180, 1640, 3020, 2490, 3720, 4250]
-month = [6100, 7480, 5970, 8200, 9300, 8340, 11200]
+month = [6100, 7480, 5970, 8200, 9300, 8340, 16700]
 
 visits = $range == "7d" ? week : month
 labels = $range == "7d" ? days : dates
@@ -15,8 +15,8 @@ series = Series("Visitors", visits)
 
 stats = Table([source, users, share])
 source = Col("Source", ["Direct","Search","Social"])
-users = Col("Visitors", $range == "7d" ? [8320,6210,4010] : [25430,18540,12620])
-share = Col("Share", $range == "7d" ? ["45%","33%","22%"] : ["45%","33%","22%"])
+users = Col("Visitors", $range == "7d" ? [8320,6210,4010] : [25430,22340,14320])
+share = Col("Share", $range == "7d" ? ["45%","33%","22%"] : ["41%","36%","23%"])
 
 actions = Buttons([weekly, monthly])
 weekly = Button("7 days", @Set($range, "7d"))

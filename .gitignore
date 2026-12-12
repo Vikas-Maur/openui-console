@@ -6,3 +6,4 @@ site/
 coverage/
 *.log
 .DS_Store
+*.tgz

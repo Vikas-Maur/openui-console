@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "dependencies": {
-    "@openuidev/lang-core": "^1.3.0",
+    "@openuidev/lang-core": "1.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -36,7 +36,7 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run check && npm run package && vite build --outDir site --base ./ && node scripts/offline.mjs",
-    "package": "tsdown src/index.ts --format esm --dts --platform browser --clean",
+    "package": "tsdown src/index.ts --format esm --dts --platform browser --clean && node scripts/browser.mjs",
     "check": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",

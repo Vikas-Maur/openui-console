@@ -1,10 +1,11 @@
-import { mergeStatements, type Library, type OpenUIError } from '@openuidev/lang-core'
+import { autoClose, mergeStatements, type Library, type OpenUIError } from '@openuidev/lang-core'
 import {
   createRendererRuntime,
   type RendererCallbacks,
   type RendererView,
   type ToolProviderInput,
 } from '@openuidev/lang-core/runtime'
+import { pendingStatements } from './stream'
 import { layout, type Frame } from './layout'
 import { library } from './library'
 import { printer, type ConsoleTarget, type Mode } from './output'
@@ -78,7 +79,10 @@ export function createConsoleUI(options: Options = {}) {
     result = runtime.render(source, streaming)
     runtime.commit()
     view = result.view
-    frame = layout(result.tree.root, view, local, result.tree.isQueryLoading)
+    const pending = streaming
+      ? pendingStatements(source, runtime.getParseResult()?.meta.unresolved ?? [])
+      : undefined
+    frame = layout(result.tree.root, view, local, result.tree.isQueryLoading, pending)
     const generation = revision
     print(
       frame,
@@ -126,20 +130,26 @@ export function createConsoleUI(options: Options = {}) {
         if (generation !== revision) return
         buffer += chunk
         // Commit complete lines only. The parser still resolves forward references.
+        if (!chunk.includes('\n')) continue
         const end = buffer.lastIndexOf('\n') + 1
-        if (end > boundary) {
+        if (end > boundary && !autoClose(buffer.slice(boundary, end)).wasIncomplete) {
           source = buffer.slice(0, end)
           boundary = end
           paint(first)
           first = false
         }
       }
-    } finally {
-      if (generation === revision) {
-        source = buffer
-        streaming = false
-        paint(first)
-      }
+    } catch (error) {
+      // A failed transport must never unlock a partial form or run a pending query.
+      if (generation !== revision) return
+      clear()
+      options.onFrame?.(frame)
+      throw error
+    }
+    if (generation === revision) {
+      source = buffer
+      streaming = false
+      paint(first)
     }
   }
   function find(id: string | number) {
@@ -188,6 +198,9 @@ export function createConsoleUI(options: Options = {}) {
     },
     get source() {
       return source
+    },
+    get meta() {
+      return view ? runtime.getParseResult()?.meta : undefined
     },
     get errors() {
       return errors

@@ -41,7 +41,11 @@ export type ChartType = (typeof CHART_TYPES)[number]
 
 /** Wraps SVG markup as a data URL suitable for CSS `background-image: url("...")`. */
 export function svgDataUrl(svg: string): string {
-  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  // Chromium drops percent-encoded SVG URLs in %c styles. Encode UTF-8 bytes first.
+  const bytes = new TextEncoder().encode(svg)
+  return (
+    'data:image/svg+xml;base64,' + btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
+  )
 }
 
 /* ------------------------------------------------------------------------ */

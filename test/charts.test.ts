@@ -410,7 +410,7 @@ describe('helpers', () => {
   })
   it('svgDataUrl', () => {
     const url = svgDataUrl(chart('PieChart', SAMPLES.PieChart!)!.svg)
-    expect(url.startsWith('data:image/svg+xml;charset=utf-8,%3Csvg')).toBe(true)
+    expect(url.startsWith('data:image/svg+xml;base64,PHN2Zy')).toBe(true)
     expect(url).not.toMatch(/["\s]/)
   })
 })
