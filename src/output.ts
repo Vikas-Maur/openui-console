@@ -6,18 +6,18 @@ export type ConsoleTarget = Pick<Console, 'log' | 'table' | 'groupCollapsed' | '
 export type Mode = 'compact' | 'standard' | 'wide'
 const tones: Record<Tone, string> = {
   heading:
-    'color:#c4afff;background:#221d37;font-size:15px;font-weight:bold;padding:3px 6px;border-left:3px solid #a78bfa',
-  subheading: 'color:#b099ff;font-weight:bold',
+    'color:#fafafa;background:#1a1a1a;font-size:15px;font-weight:bold;padding:3px 6px;border-left:3px solid #f6f6f6',
+  subheading: 'color:#999999;font-weight:bold',
   text: '',
-  muted: 'color:#8795a9',
-  accent: 'color:#9275ed',
-  metric: 'font-size:16px;font-weight:bold;color:#32b697',
-  warning: 'color:#d99a38',
-  error: 'color:#f06c78',
-  success: 'color:#2eb996;font-weight:bold',
-  code: 'background:#171923;color:#b9e6ff;padding:2px',
-  tag: 'background:#233c39;color:#74ecc7;padding:2px 5px;border-radius:4px',
-  rule: 'color:#687087',
+  muted: 'color:#898989',
+  accent: 'font-weight:bold',
+  metric: 'font-size:16px;font-weight:bold',
+  warning: 'font-weight:bold;text-decoration:underline',
+  error: 'font-weight:bold;text-decoration:underline',
+  success: 'font-weight:bold',
+  code: 'background:#161616;color:#eaeaea;padding:2px',
+  tag: 'background:#282828;color:#eeeeee;padding:2px 5px;border-radius:4px',
+  rule: 'color:#858585',
 }
 function printBlock(out: ConsoleTarget, block: Block, mode: Mode) {
   switch (block.kind) {
@@ -61,8 +61,10 @@ function printBlock(out: ConsoleTarget, block: Block, mode: Mode) {
     }
     case 'control':
       // Action labels belong to the live menu. Keep field values readable in history.
-      if (block.input) out.log('%c%s  %c%s', tones.muted, block.id, tones.text, block.label)
-      else
+      if (block.input) {
+        if (block.label.startsWith(block.id + '  ')) out.log('%s', block.label)
+        else out.log('%c%s  %c%s', tones.muted, block.id, tones.text, block.label)
+      } else
         out.log(
           '%c%s %s',
           block.selected ? tones.success : tones.accent,
@@ -74,11 +76,16 @@ function printBlock(out: ConsoleTarget, block: Block, mode: Mode) {
 }
 
 /** DevTools is append-only. Compare semantic rows, never erase the host application's logs. */
-export function printer(out: ConsoleTarget, interactive = false, beforeSnapshot?: () => boolean) {
+export function printer(
+  out: ConsoleTarget,
+  interactive: boolean | (() => boolean) = false,
+  beforeSnapshot?: () => boolean,
+) {
   let previous: string[] = []
   let lastControls = ''
   let latest: Frame | undefined
   let menuVersion = 0
+  let previousRich = false
   return (
     frame: Frame,
     mode: Mode,
@@ -107,14 +114,15 @@ export function printer(out: ConsoleTarget, interactive = false, beforeSnapshot?
     const dirty = changed.includes(true) || previous.length !== keys.length
     let rich = false
     let menu: object | undefined
-    const signature = JSON.stringify(frame.blocks.filter((b) => b.kind === 'control'))
+    const zoom = interactive && frame.blocks.some((b) => b.kind === 'chart') && resize
+    const signature = JSON.stringify([!!zoom, frame.blocks.filter((b) => b.kind === 'control')])
     const snapshot =
       !frame.streaming && (dirty || reset || signature !== lastControls) && beforeSnapshot?.()
-    const zoom = interactive && frame.blocks.some((b) => b.kind === 'chart') && resize
+    let enhanced = false
     if (
       !frame.streaming &&
       (frame.controls.length || zoom) &&
-      (signature !== lastControls || (interactive && dirty) || reset)
+      (signature !== lastControls || (previousRich && dirty) || snapshot || reset)
     ) {
       const version = ++menuVersion
       const items: ActionItem[] = []
@@ -136,17 +144,17 @@ export function printer(out: ConsoleTarget, interactive = false, beforeSnapshot?
         if (!choices.length || field?.slider || choices.length > 12) {
           items.push({
             id,
-            key: id + ' · ' + label,
+            key: interactive ? (field ? 'Edit ' + id : label) : id + ' · ' + label,
             label: field ? (field.slider ? id + '  ' + String(field.value ?? '') : 'Edit ' + id) : label,
             selected: selected.has(id),
             run: () => invoke(),
           })
         }
         if (choices.length <= 12)
-          choices.forEach((choice, i) =>
+          choices.forEach((choice) =>
             items.push({
               id,
-              key: id + ' · ' + (i + 1) + ' · ' + choice.label,
+              key: id + ' · ' + choice.label,
               label: choice.label,
               selected: choice.selected,
               run: () => invoke(choice.value),
@@ -163,12 +171,13 @@ export function printer(out: ConsoleTarget, interactive = false, beforeSnapshot?
           },
         })
       }
-      const enhanced = interactive && mode !== 'compact'
+      enhanced = mode !== 'compact' && (typeof interactive === 'function' ? interactive() : interactive)
       menu = actionMenu(items, enhanced, frame, mode === 'wide')
       if (enhanced) {
-        out.log('%cOpenUI · actions %o', tones.accent, menu)
+        out.log('%cControls %o', tones.accent, menu)
         rich = wasFormatted(menu)
       }
+      previousRich = rich
     }
     if (!rich) {
       if (
@@ -182,8 +191,7 @@ export function printer(out: ConsoleTarget, interactive = false, beforeSnapshot?
       frame.blocks.forEach((b, i) => {
         if (snapshot || changed[i]) printBlock(out, b, mode)
       })
-      if (menu && (!interactive || mode === 'compact'))
-        out.log('%cActions · expand and click (…) %o', tones.accent, menu)
+      if (menu && !enhanced) out.log('%cControls · expand and click (…) %o', tones.accent, menu)
     }
     previous = keys
     lastControls = frame.streaming ? '' : signature

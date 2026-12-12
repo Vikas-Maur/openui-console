@@ -27,7 +27,7 @@ const formatter = {
     const open = entry.open
     delete entry.open
     setTimeout(open, 0)
-    return ['span', { style: 'color:#89a0be' }, '↳']
+    return ['span', { style: 'color:#a0a0a0' }, '↳']
   },
 }
 
@@ -81,16 +81,19 @@ export function actionMenu(
 }
 
 function buttons(items: ActionItem[]): JsonML {
-  const row: JsonML = ['div', { style: 'padding:9px 0' }]
+  const row: JsonML = ['div', { style: 'padding:3px 0;line-height:40px' }]
   for (const { label, selected, run } of items) {
     const token = Object.create(null)
     const colors = selected
-      ? 'color:#052f2b;background:#79e5c3;border:1px solid #8df6d7'
-      : 'color:#f1ecff;background:#39305d;border:1px solid #7864af'
+      ? 'color:#111111;background:#ffffff;border:1px solid #dddddd'
+      : 'color:#fafafa;background:#262626;border:1px solid #606060'
     entries.set(token, {
       header: [
         'span',
-        { style: colors + ';font:600 13px system-ui;padding:5px 11px;border-radius:6px' },
+        {
+          style:
+            colors + ';display:inline-block;font:600 13px system-ui;padding:5px 11px;border-radius:6px',
+        },
         (selected ? '✓ ' : '') + label,
       ],
       open: run,
@@ -103,7 +106,7 @@ function buttons(items: ActionItem[]): JsonML {
 function details(label: string, body: JsonML): JsonML {
   const token = Object.create(null)
   entries.set(token, {
-    header: ['span', { style: 'color:#bbcdf3;font: 500 13px system-ui' }, label],
+    header: ['span', { style: 'color:#cfcfcf;font: 500 13px system-ui' }, label],
     body,
   })
   return ['object', { object: token }]
@@ -118,8 +121,8 @@ function table(rows: Record<string, string | number>[]): JsonML {
       'td',
       {
         style:
-          'padding:5px 12px;border-bottom:1px solid #323951;font:13px monospace;' +
-          (head ? 'color:#c8d4f4;background:#222a41' : 'color:#f2f3fa'),
+          'padding:5px 12px;border-bottom:1px solid #333333;font:13px monospace;' +
+          (head ? 'color:#dedede;background:#242424' : 'color:#fafafa'),
       },
       String(v),
     ]),
@@ -134,18 +137,18 @@ function card(frame: Frame, items: ActionItem[], wide: boolean): JsonML {
     'div',
     {
       style:
-        'background:#101525;border:1px solid #343d58;border-radius:10px;padding:12px 16px;color:#e3e8ff;font:14px system-ui',
+        'background:#101010;border:1px solid #444444;border-radius:10px;padding:12px 16px;color:#e8e8e8;font:14px system-ui',
     },
   ]
   const hasChart = frame.blocks.some((b) => b.kind === 'chart')
   const tones: Partial<Record<Tone, string>> = {
-    heading: 'font:600 19px system-ui;color:#f2f3ff',
-    subheading: 'font-weight:600;color:#c2b5ff;padding-top:6px',
-    metric: 'font:600 21px system-ui;color:#75edce',
-    muted: 'color:#b2bedb;font-size:13px',
-    success: 'color:#75edce',
-    error: 'color:#ff9898',
-    warning: 'color:#ffcf8b',
+    heading: 'font:600 19px system-ui;color:#ffffff',
+    subheading: 'font-weight:600;color:#dedede;padding-top:6px',
+    metric: 'font:600 21px system-ui;color:#f4f4f4',
+    muted: 'color:#bcbcbc;font-size:13px',
+    success: 'color:#f4f4f4',
+    error: 'color:#eeeeee',
+    warning: 'color:#d3d3d3',
     code: 'font:13px monospace',
   }
   let group: ActionItem[] = []
@@ -158,7 +161,7 @@ function card(frame: Frame, items: ActionItem[], wide: boolean): JsonML {
       const matches = items.filter((i) => i.id === block.id)
       if (block.input) {
         flush()
-        if (!matches.some((i) => i.selected)) body.push(['div', { style: 'color:#c5cee6' }, block.label])
+        if (!matches.some((i) => i.selected)) body.push(['div', { style: 'color:#cfcfcf' }, block.label])
         body.push(buttons(matches))
       } else group.push(...matches)
       continue
@@ -173,7 +176,7 @@ function card(frame: Frame, items: ActionItem[], wide: boolean): JsonML {
         body.push([
           'div',
           {
-            style: `margin:6px 0;padding-top:min(39.58%,${wide ? 490 : 326}px);background:#0a0f1e url("${url}") center / contain no-repeat;border-radius:8px`,
+            style: `margin:6px 0;padding-top:min(39.58%,${wide ? 490 : 326}px);background:#101010 url("${url}") center / contain no-repeat;border-radius:8px`,
           },
         ])
         body.push(
@@ -182,7 +185,7 @@ function card(frame: Frame, items: ActionItem[], wide: boolean): JsonML {
             {},
             ...block.lines.map((text): JsonML => [
               'div',
-              { style: 'font:13px monospace;color:#c5cee6' },
+              { style: 'font:13px monospace;color:#cfcfcf' },
               text,
             ]),
           ]),

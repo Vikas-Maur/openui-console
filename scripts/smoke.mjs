@@ -12,135 +12,155 @@ try {
   page.on('request', (r) => {
     if (/^https?:/.test(r.url())) requests.push(r.url())
   })
-  let askEntry
+  // Keep handles to the actual objects sent to DevTools. Reading a getter is
+  // what Chrome does when the user clicks its (…) disclosure.
+  const menus = new Map()
   page.on('console', (m) => {
-    logs.push([m.type(), m.text()])
-    if (m.text().includes('Ask · expand')) askEntry = m.args().at(-1)
+    const text = m.text()
+    logs.push([m.type(), text])
+    const name = text.match(
+      /font-weight:bold (Examples|Explore|Menu|Display|Program|Run|Streaming|History) \{/,
+    )?.[1]
+    if (name || text.includes('Controls · expand')) menus.set(name ?? 'Controls', m.args().at(-1))
   })
+  const use = async (menu, key) => {
+    const handle = menus.get(menu)
+    assert(handle, 'Missing ' + menu)
+    assert.equal(await handle.evaluate((object, key) => object[key], key), key)
+  }
+  async function opens(menu, key, next) {
+    const incoming = page.waitForEvent('console', (m) =>
+      m.text().includes('font-weight:bold ' + next + ' {'),
+    )
+    await use(menu, key)
+    await incoming
+  }
+  const frame = () => page.evaluate(() => window.ui.frame.blocks)
+  const ready = (id) =>
+    page.waitForFunction(
+      (id) => !window.ui.frame.streaming && window.ui.frame.controls.some((c) => c.id === id),
+      id,
+    )
+  page.setDefaultTimeout(5000)
   await page.goto(new URL('../site/openui-console.html', import.meta.url).href)
-  await page.waitForSelector('#preview table')
-  assert(logs.some(([type]) => type === 'table'))
-  assert(logs.some(([, text]) => text.includes('data:image/svg+xml;base64,')))
-  assert.equal(await page.locator('#preview img').evaluate((i) => i.naturalWidth), 480)
-  await page.getByRole('button', { name: '30 days' }).click()
-  assert.equal(await page.evaluate(() => window.ui.state.$range), '30d')
-  await page.click('#keys')
-  await page.keyboard.press('ArrowRight')
-  await page.keyboard.press('Enter')
-  assert.equal(await page.evaluate(() => window.ui.state.$range), '7d')
-  await page.keyboard.press('Escape')
-  // Only the focused request input handles navigation. No JavaScript commands needed.
-  const prompt = page.locator('#prompt')
-  const press = (key) => page.keyboard.press(key)
-  const selected = () => page.locator('[data-cursor]').getAttribute('data-action', { timeout: 1000 })
-  await press('/')
-  await page.keyboard.type('compare laptops')
-  await press('ArrowLeft')
-  assert.equal(await prompt.evaluate((el) => el.selectionStart), 14)
-  await press('Enter')
-  await page.waitForFunction(() => window.ui.frame.streaming)
-  await press('ArrowDown')
-  assert.equal(await page.locator('[data-cursor]').count(), 0)
-  await page.waitForFunction(() => !window.ui.frame.streaming)
-  await press('ArrowDown')
-  await press('ArrowDown')
-  assert.equal(await selected(), 'ram')
-  await press('Enter')
-  assert.equal(await page.locator('#preview tbody tr').count(), 2)
-  await press('ArrowUp')
-  await press('Space')
-  assert.equal(await page.locator('#preview tbody tr').count(), 3)
-  await page.keyboard.type('compare cities')
-  await press('Enter')
-  assert.match(await page.innerText('#prompt-hint'), /No local match/)
-  assert.equal(await page.locator('#preview tbody tr').count(), 3)
-  await prompt.fill('traffic')
-  await press('Enter')
-  await page.waitForFunction(() => window.ui.frame.streaming)
-  await prompt.fill('book a workshop')
-  await press('Enter')
-  await page.waitForFunction(
-    () => !window.ui.frame.streaming && window.ui.frame.controls[0]?.id === 'email',
-  )
-  await press('ArrowDown')
-  await press('Enter')
-  await page.keyboard.type('reader@example.org')
-  await press('Enter')
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'prompt')
-  await press('ArrowDown')
-  assert.equal(await selected(), 'topic')
-  await press('Enter')
-  await press('ArrowDown')
-  await press('ArrowDown')
-  assert.equal(await page.inputValue('#value'), 'Tool calls')
-  await press('Enter')
-  await press('ArrowDown')
-  await press('ArrowDown')
-  assert.equal(await selected(), 'submit')
-  await press('Enter')
-  assert.equal(await page.evaluate(() => window.ui.state.$sent), true)
-  await press('Escape')
-  assert.equal(await page.locator('[data-cursor]').count(), 0)
-  await page.focus('#code')
-  await press('/')
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'code')
-  // Invoke the logged getter just as Chrome does when the user clicks its dots.
-  await page.click('.stream')
-  assert(askEntry)
-  const dialog = page.waitForEvent('dialog', { timeout: 3000 })
-  await askEntry.evaluate((entry) => entry.request)
-  await (await dialog).accept('show me a radar chart')
-  await page.waitForFunction(() => document.querySelector('#code').value.includes('RadarChart'))
-  assert.equal(await page.evaluate(() => window.ui.frame.streaming), false)
-  await page.click('.stream')
-  await page.click('#docs')
-  await page.fill('#search', 'RadarChart')
-  await page.click('summary')
-  await page.getByText('Run example').click()
-  await page.waitForSelector('#preview img')
-  assert.match(await page.locator('#code').inputValue(), /RadarChart/)
-  await page.getByRole('button', { name: 'Booking' }).click()
-  await page.locator('[data-action="email"]').click()
-  await page.fill('#value', 'reader@example.org')
-  await page.click('#field-form button[type="submit"]')
-  await page.evaluate(() => window.ui.fill('topic', 'tools'))
-  await page.click('[data-action="submit"]')
-  assert.equal(await page.evaluate(() => window.ui.state.$sent), true)
-  await page.getByRole('button', { name: 'Queries' }).click()
-  await page.waitForFunction(() => document.querySelector('#preview').innerText.includes('24 ms'))
-  await page.click('[data-action="west"]')
-  await page.waitForFunction(() => document.querySelector('#preview').innerText.includes('61 ms'))
-  await page.evaluate(() => window.ui.ask('compare laptops'))
-  await page.evaluate(() => window.ui.click('ram'))
-  assert.equal(await page.locator('#preview tbody tr').count(), 2)
-  await page.click('#run')
-  await page.waitForFunction(() => window.ui.frame.streaming)
-  await page.click('#run')
-  await page.waitForTimeout(100)
-  assert.equal(await page.locator('#preview').innerText(), '')
-  await page.setViewportSize({ width: 375, height: 760 })
-  await page.getByRole('button', { name: 'Traffic' }).click()
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-  await page.locator('#preview img').click()
-  assert(await page.locator('#zoom').isVisible())
-  assert.match(await page.innerText('#zoom pre'), /Visitors/)
-  await press('Escape')
-  await page.setViewportSize({ width: 1440, height: 360 })
-  const dock = page.locator('#dock-controls')
-  assert.equal(logs.filter(([type]) => type === 'clear').length, 0)
-  await page.check('#replace')
-  await dock.getByText('30 days').click()
-  assert.equal(logs.filter(([type]) => type === 'clear').length, 1)
-  await page.uncheck('#replace')
-  assert.equal(await page.evaluate(() => window.ui.state.$range), '30d')
-  await dock.locator('select').selectOption('wide')
-  assert.equal(await page.evaluate(() => window.ui.displayMode), 'wide')
-  await page.getByRole('button', { name: 'Booking', exact: true }).click()
-  await dock.getByText('Tool calls').click()
-  await dock.locator('input[type=range]').fill('3')
+  await page.evaluate(() => document.fonts.ready)
+  assert.equal(await page.locator('main :is(button,input,textarea,table)').count(), 0)
+  assert.equal(await page.locator('header button').count(), 1)
+  assert.match(await page.innerText('h1'), /Open browser\s+console/)
   assert.deepEqual(
-    await page.evaluate(() => window.ui.frame.controls.slice(1, 3).map((c) => c.field.value)),
-    ['tools', [3]],
+    await page.locator('kbd').allTextContents(),
+    process.platform === 'darwin' ? ['⌥ Option', '⌘ Cmd', 'J'] : ['Ctrl', 'Shift', 'J'],
+  )
+  assert.equal(
+    await page.locator('a').getAttribute('href'),
+    'https://github.com/Vikas-Maur/openui-console',
+  )
+  for (const [width, height] of [
+    [1440, 940],
+    [320, 568],
+    [390, 844],
+    [1440, 360],
+  ]) {
+    await page.setViewportSize({ width, height })
+    assert(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <= innerWidth &&
+          document.documentElement.scrollHeight <= innerHeight,
+      ),
+    )
+  }
+  await use('Examples', 'Traffic')
+  await ready('monthly')
+  assert(logs.some(([type]) => type === 'table'))
+  assert(logs.some(([, line]) => line.includes('data:image/svg+xml;base64,')))
+  await use('Controls', '30 days')
+  await page.waitForFunction(() => window.ui.state.$range === '30d')
+  await use('Controls', 'Enlarge chart')
+  await page.waitForFunction(() => window.ui.displayMode === 'wide')
+  await use('Controls', 'Fit chart')
+  await page.waitForFunction(() => window.ui.displayMode === 'standard')
+  page.once('dialog', (d) => d.accept('compare laptops'))
+  await use('Menu', 'Ask')
+  await page.waitForFunction(() => window.ui.frame.streaming)
+  await ready('ram')
+  await use('Controls', '16 GB or more')
+  assert.equal((await frame()).find((b) => b.kind === 'table').rows.length, 2)
+  await opens('Menu', 'Source', 'Program')
+  await use('Program', 'Stream')
+  await page.waitForFunction(() => window.ui.frame.streaming)
+  await use('Streaming', 'Stop')
+  await page.waitForFunction(() => !window.ui.source && !window.ui.frame.streaming)
+  await use('Examples', 'Booking')
+  await ready('submit')
+  const invalid = page.waitForEvent(
+    'console',
+    (m) => m.type() === 'warning' && m.text().includes('required'),
+  )
+  await use('Controls', 'Confirm booking')
+  await invalid
+  assert(logs.some(([type, text]) => type === 'warning' && text.includes('required')))
+  assert.equal(await page.evaluate(() => window.ui.state.$sent), false)
+  page.once('dialog', (d) => d.accept('reader@example.org'))
+  await use('Controls', 'Edit email')
+  await use('Controls', 'topic · Tool calls')
+  await use('Controls', 'seats · + 1')
+  await use('Controls', 'Confirm booking')
+  await page.waitForFunction(() => window.ui.state.$sent)
+  assert.deepEqual(
+    await page.evaluate(() => window.ui.frame.controls.slice(0, 3).map((c) => c.field.value)),
+    ['reader@example.org', 'tools', [2]],
+  )
+  await use('Examples', 'Inventory')
+  await ready('stock.a.qty')
+  const qty = async () => (await frame()).find((b) => b.kind === 'table').rows[0].Stock
+  for (const [value, action, expected] of [
+    ['9', 'Save changes', 9],
+    ['21', 'Discard changes', 9],
+  ]) {
+    page.once('dialog', (d) => d.accept(value))
+    await use('Controls', 'Edit stock.a.qty')
+    assert.equal(await qty(), Number(value))
+    await use('Controls', action)
+    assert.equal(await qty(), expected)
+  }
+  await use('Examples', 'Portfolio')
+  await ready('returns')
+  await use('Controls', 'Performance')
+  await use('Controls', '▸  Fund fees')
+  assert.match(JSON.stringify(await frame()), /0\.15% per year/)
+  const countMenus = () => logs.filter(([, text]) => text.includes('Controls · expand')).length
+  const start = countMenus()
+  await use('Examples', 'Queries')
+  await page.waitForFunction(() => window.ui.frame.loading)
+  assert.match(JSON.stringify(await frame()), /Checking US East/)
+  await page.waitForFunction(() => !window.ui.frame.loading)
+  assert.match(JSON.stringify(await frame()), /24 ms.*Within target/)
+  await use('Controls', 'US West')
+  assert.match(JSON.stringify(await frame()), /Checking US West/)
+  assert.doesNotMatch(JSON.stringify(await frame()), /24 ms|Within target/)
+  await page.waitForFunction(() => !window.ui.frame.loading)
+  assert.match(JSON.stringify(await frame()), /61 ms.*Over target/)
+  assert.equal(countMenus() - start, 2)
+  await opens('Menu', 'Examples', 'Explore')
+  page.once('dialog', (d) => d.accept('RadarChart'))
+  await opens('Explore', 'Components', 'Run')
+  await use('Run', 'RadarChart')
+  await page.waitForFunction(() => window.ui.source.includes('RadarChart'))
+  assert((await frame()).some((b) => b.kind === 'chart'))
+  await opens('Menu', 'Source', 'Program')
+  page.once('dialog', (d) => d.accept('root = TextContent("Updated")'))
+  await use('Program', 'Edit statement')
+  await page.waitForFunction(() => window.ui.frame.blocks[0]?.text === 'Updated')
+  assert.equal(logs.filter(([type]) => type === 'clear').length, 0)
+  assert.deepEqual(
+    await page.evaluate(() =>
+      Object.keys(window.ui.catalog).filter((name) => {
+        window.ui.component(name)
+        return window.ui.errors.length || !window.ui.frame.blocks.length
+      }),
+    ),
+    [],
   )
   // Load the packaged renderer by itself on a blank host. No demo code or DOM output.
   await page.goto('about:blank')
@@ -159,7 +179,7 @@ try {
   assert.deepEqual(errors, [])
   assert.deepEqual(requests, [])
   console.log(
-    'Offline Chromium smoke passed: console calls, state, keyboard requests, Ask getter, catalog, form, async tools, stream cancellation and mobile layout.',
+    'Offline Chromium smoke passed: console menus, all six demos, 82 catalog examples, source edits, stream cancellation and mobile layout.',
   )
 } finally {
   await browser.close()

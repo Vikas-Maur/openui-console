@@ -19,8 +19,8 @@ export interface Options extends RendererCallbacks {
   tools?: ToolProviderInput
   initialState?: Record<string, unknown>
   mode?: Mode
-  /** Offer clickable actions when Chrome custom formatters are enabled. */
-  interactive?: boolean
+  /** Offer clickable controls. A callback can report formatter support from a previous log. */
+  interactive?: boolean | (() => boolean)
   /** Return true when the host reset its output and needs the whole frame. */
   beforeSnapshot?: () => boolean
   onFrame?: (frame: Frame) => void
@@ -49,7 +49,7 @@ export function createConsoleUI(options: Options = {}) {
         onAction: (event) => {
           if (options.onAction) options.onAction(event)
           else
-            out.log('%c%s %o', 'color:#32b697', event.humanFriendlyMessage || event.type, event.params)
+            out.log('%c%s %o', 'color:#909090', event.humanFriendlyMessage || event.type, event.params)
         },
         onError: (items) => {
           errors = items
@@ -195,7 +195,7 @@ export function createConsoleUI(options: Options = {}) {
     paint()
   }
   function help() {
-    out.log('%cOpenUI Console', 'color:#a78bfa;font-weight:bold;font-size:15px')
+    out.log('%cOpenUI Console', 'font-weight:bold;font-size:15px')
     out.log('ui.render(source)    ui.stream(chunks)    ui.patch(changes)    ui.replay()')
     out.log('ui.click(id)    ui.fill(name, value)    ui.mode("compact" | "standard" | "wide")')
     if (frame.controls.length)

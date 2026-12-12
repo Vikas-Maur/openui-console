@@ -77,15 +77,15 @@ const LIMITS = {
 }
 
 const C = {
-  bg: '#0a0f1e',
-  border: '#1c2440',
-  grid: '#212c47',
-  axis: '#323d66',
-  text: '#d8dbf2',
-  muted: '#c7d2ed',
-  faint: '#a8b6d7',
+  bg: '#101010',
+  border: '#292929',
+  grid: '#303030',
+  axis: '#545454',
+  text: '#efefef',
+  muted: '#dddddd',
+  faint: '#bdbdbd',
 }
-const PALETTE = ['#a78bfa', '#51e5b4', '#fbbf24', '#38bdf8', '#f472b6', '#a3e635', '#fb923c', '#cbd5e1']
+const PALETTE = ['#f6f6f6', '#999999', '#c8c8c8', '#626262', '#dedede', '#aeaeae', '#7b7b7b', '#484848']
 const FONT = 'ui-monospace,SFMono-Regular,Menlo,Consolas,Liberation Mono,monospace'
 const color = (i: number): string => PALETTE[((i % PALETTE.length) + PALETTE.length) % PALETTE.length]!
 

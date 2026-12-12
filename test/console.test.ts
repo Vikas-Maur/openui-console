@@ -8,7 +8,7 @@ function setup() {
   const ui = createConsoleUI({
     console: out,
     onAction,
-    tools: { health: async () => ({ latency: '12 ms', status: 'Online' }) },
+    tools: { health: async ({ region }) => ({ region, latency: 12 }) },
   })
   return { ui, out, onAction }
 }
@@ -17,6 +17,7 @@ describe('native console', () => {
     it(name + ' renders without language errors', async () => {
       const { ui, out } = setup()
       ui.render(source)
+      await vi.waitFor(() => expect(ui.frame.loading).toBe(false))
       expect(ui.errors).toEqual([])
       expect(ui.frame.blocks.length).toBeGreaterThan(2)
       expect(out.warn).not.toHaveBeenCalled()
@@ -153,4 +154,45 @@ it('only paints local raster data, and leaves remote images as links', () => {
   expect(ui.frame.blocks[0]).toMatchObject({ kind: 'text', text: 'Dot  https://example.org/dot.png' })
   ui.render('root = Image("Dot","data:image/svg+xml;base64,AAAA")')
   expect(ui.frame.blocks[0]).toMatchObject({ kind: 'text', text: 'Dot' })
+})
+
+it('only shows a verdict for the requested region and ignores late query results', async () => {
+  const out = { log: vi.fn(), table: vi.fn(), warn: vi.fn(), groupCollapsed: vi.fn(), groupEnd: vi.fn() }
+  const pending = new Map<string, (value: unknown) => void>()
+  const ui = createConsoleUI({
+    console: out,
+    interactive: () => false,
+    tools: { health: ({ region }) => new Promise((resolve) => pending.set(String(region), resolve)) },
+  })
+  ui.render(examples.Queries)
+  await vi.waitFor(() => expect(pending.has('east')).toBe(true))
+  expect(ui.frame.blocks).toEqual([{ kind: 'text', tone: 'muted', text: 'Checking US East…' }])
+  pending.get('east')!({ region: 'east', latency: 24 })
+  await vi.waitFor(() => expect(ui.frame.loading).toBe(false))
+  expect(ui.frame.blocks.at(-1)).toMatchObject({
+    tone: 'success',
+    text: expect.stringContaining('US East · 24 ms'),
+  })
+  await ui.click('west')
+  expect(ui.frame.blocks).toEqual([{ kind: 'text', tone: 'muted', text: 'Checking US West…' }])
+  expect(out.log.mock.calls.filter(([format]) => format.includes('%o'))).toHaveLength(1)
+  await vi.waitFor(() => expect(pending.has('west')).toBe(true))
+  ui.render(examples.Laptops)
+  pending.get('west')!({ region: 'west', latency: 61 })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(ui.frame.blocks[0]).toMatchObject({ text: 'Laptops under ₹1 lakh' })
+  expect(out.warn).not.toHaveBeenCalled()
+  ui.destroy()
+})
+
+it('retains a native getter menu when only the result text changes', async () => {
+  const out = { log: vi.fn(), table: vi.fn(), warn: vi.fn(), groupCollapsed: vi.fn(), groupEnd: vi.fn() }
+  const ui = createConsoleUI({ console: out, interactive: () => false })
+  ui.render(examples.Laptops)
+  const menu = out.log.mock.calls.at(-1)![2]
+  ui.patch('heading = CardHeader("Same filters")')
+  expect(out.log.mock.calls.filter(([format]) => format.includes('%o'))).toHaveLength(1)
+  void menu['16 GB or more']
+  await vi.waitFor(() => expect(ui.state.$pro).toBe(true))
+  ui.destroy()
 })

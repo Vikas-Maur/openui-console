@@ -32,6 +32,7 @@ const licenses = [
   'zod',
   'lucide',
   '@fontsource-variable/inter',
+  '@fontsource/instrument-serif',
   '@fontsource-variable/jetbrains-mono',
 ]
   .map((name) => name + '\n' + readFileSync('node_modules/' + name + '/LICENSE', 'utf8'))

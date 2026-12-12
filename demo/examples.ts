@@ -59,15 +59,17 @@ header = CardHeader("Studio inventory","Edit a quantity, then save changes.")
 columns = [{type:"text",key:"name",header:"Item"},{type:"number",key:"qty",header:"Stock"}]
 rows = [{id:"a",values:["Headphones",12]},{id:"b",values:["Keyboard",8]}]
 stock = EditableTable("stock",columns,rows)`,
-  Queries: `root = Card([header, regions, stats, status])
+  Queries: `root = data.region == $region ? Card([header, regions, verdict]) : pending
 $region = "east"
-header = CardHeader("API health","Local async tool · 350 ms delay")
+header = CardHeader("Which region meets the 50 ms target?", "Simulated API latency · 95th percentile")
 regions = Buttons([east, west])
 east = Button("US East", @Set($region,"east"))
 west = Button("US West", @Set($region,"west"))
-data = Query("health",{region:$region},{latency:"…",status:"Loading"})
-stats = TextContent("p95 latency   " + data.latency, "large-heavy")
-status = Tag(data.status, null, "sm", "success")`,
+data = Query("health",{region:$region},{region:"",latency:0})
+name = $region == "east" ? "US East" : "US West"
+pending = TextContent("Checking " + name + "…", "small")
+summary = name + " · " + data.latency + " ms"
+verdict = data.latency <= 50 ? Callout("success",summary,"Within target") : Callout("warning",summary,"Over target")`,
 } as const
 export type Example = keyof typeof examples
 

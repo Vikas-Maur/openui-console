@@ -6,36 +6,29 @@ Render OpenUI Lang inside the browser’s DevTools console. Stream a dashboard, 
 
 [Live playground](https://openui-console.vercel.app) · [Download the offline playground](https://github.com/Vikas-Maur/openui-console/releases/latest/download/openui-console.html) · [Browser script](https://github.com/Vikas-Maur/openui-console/releases/latest/download/openui-console.global.js) · [How it works](docs/learn.md) · [Conformance results](conformance/README.md)
 
+![The monochrome landing page with a rotating ASCII knot and the Chrome shortcut](assets/landing.png)
+
 ## Try it in Chrome
 
-1. Open the [offline playground](https://github.com/Vikas-Maur/openui-console/releases/latest/download/openui-console.html). Open Chrome DevTools with **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS.
-2. For clickable cards, press **F1** inside DevTools. Go to **Preferences → Console** and check **Enable custom formatters**. Close Settings and select **Laptops** on the page.
-3. In the Console, click **16 GB or more**. The new card shows two models. Click **Enlarge chart** or open **Table** to see the exact prices.
-4. Select **Booking**. In the Console, click **Edit email**, enter a sample address, pick a workshop and click **+ 1**. Click **Confirm booking** to validate the form locally.
+1. Open the [live demo](https://openui-console.vercel.app) or the [offline file](https://github.com/Vikas-Maur/openui-console/releases/latest/download/openui-console.html). Press **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS.
+2. In the Console, expand the triangle beside **Examples**. Click the `(…)` beside **Laptops**. Chrome invokes a getter that runs the example. The three models and their prices appear in a table and chart.
+3. Expand **Controls** and click the dots beside **16 GB or more**. The new table has two rows. If Chrome held your scroll position, scroll down to the latest output.
+4. Open **Menu → Examples → Booking**. Use **Edit email**, pick a workshop, increase the seat count and confirm. Use a sample address. The form runs locally and sends no email.
 
-![Chrome DevTools showing the laptop comparison after clicking the memory filter](assets/interactive.png)
+For clickable cards, press **F1** in DevTools, choose **Preferences → Console → Enable custom formatters**, then reload the page. Now you can click the labels directly. Open **Chart data** or **Table** to inspect the numbers. Each action runs once per card. Use the latest card after each change.
 
-Chrome displays each action as an expandable object. Opening it runs the action once. Use the newest card for the next interaction. Opening **Table** or **Chart data** only reveals values. The optional **Clear on update** checkbox clears the entire Console before each completed update. It starts off. Chrome's **Preserve log** can prevent clearing.
+![A filtered laptop comparison inside Chrome DevTools](assets/interactive.png)
 
-<img src="assets/compare.png" width="49%" alt="A side-docked Console with the table expanded above the chart"> <img src="assets/booking.png" width="49%" alt="The booking form with choices and seat controls inside DevTools">
+<img src="assets/compare.png" width="49%" alt="Console with the table expanded above the chart"> <img src="assets/booking.png" width="49%" alt="The booking form with choices and seat controls inside DevTools">
 
-### Without custom formatters
+### Explore the console
 
-Chrome shows a native table, a larger SVG chart and an expandable **OpenUI · actions** object. Click the `(…)` beside a property to run it. The label by itself is plain text. On a short page, a control bar appears directly above bottom-docked DevTools. On a taller page, use the keyboard icon above the preview to pin it. The bar includes a chart size picker, filters and form controls. Click a chart on the page to enlarge it and inspect its values.
+- **Explore → Ask** accepts requests such as “compare laptops” or “show me a radar chart”. It matches six demos by keyword and 82 component examples by name, then streams the program in small chunks. All sample data is fictional. No model, server or API key is involved.
+- **Explore → Components** searches the catalog. Select a match to see its signature and run its example.
+- **Menu → Source** prints the current program. Use **Edit statement** to replace a named statement or enter a new `root` to start over. **Stream** runs the program again with a **Stop** control.
+- **Menu → Tools** offers larger charts and a text-only mode. **Clear on update** asks before enabling automatic clearing of the entire console. Chrome's **Preserve log** can prevent clearing.
 
-Chrome keeps keystrokes typed in DevTools. On the page, press **/** outside the editor to focus the request box. Type **compare laptops** and press **Enter**. After the stream finishes, press **↓** twice and **Enter** to filter by memory. **Escape** leaves the prompt.
-
-### Optional JavaScript API
-
-These commands run the same example in the playground’s DevTools console.
-
-```js
-await ui.ask("compare laptops")
-await ui.click("ram")
-ui.help()
-```
-
-The prompt and `ui.ask` match six local demos by keyword and 82 component examples by name. All data is fictional. The Stream switch sends the chosen program in small chunks. No model, server or API key is involved. The renderer accepts arbitrary OpenUI Lang via `ui.render` or `ui.stream`. The playground editor and mirror are optional. The standalone library works on an empty page.
+You can use the menus without typing JavaScript. To recover the start menu after clearing the console, enter `ui.menu()` or reload the page.
 
 | Playground command | What happens |
 | --- | --- |
@@ -43,16 +36,16 @@ The prompt and `ui.ask` match six local demos by keyword and 82 component exampl
 | `ui.demo("Booking")` | Try `ui.fill("email","you@example.org")`, `ui.fill("topic","tools")`, then `await ui.click("submit")`. The booking stays local. |
 | `ui.demo("Portfolio")` | Switch tabs with `ui.click("returns")` or open the fees accordion with `ui.click("fees")`. |
 | `ui.demo("Inventory")` | Edit a cell with `ui.fill("stock.a.qty", 9)`, then `ui.click("stock.save")`. |
-| `ui.demo("Queries")` | Change region with `ui.click("west")`. A local asynchronous tool returns the new latency. |
-| `ui.component("RadarChart")` | Run a catalog example. The Guide has searchable signatures and examples for all 82 names. |
-| `ui.keys()` | Toggle focus on the playground prompt. The browser still needs page focus to deliver keystrokes. |
+| `ui.demo("Queries")` | Change region with `ui.click("west")`. A local tool checks simulated p95 latency against a 50 ms target. |
+| `ui.component("RadarChart")` | Run a catalog example. Use Explore → Components to search all 82 names. |
+| `ui.menu()` | Print the examples and tools again. |
 
 ## Install the renderer
 
 Use the release tarball with an ESM project. The package has not been published to the npm registry.
 
 ```sh
-npm install https://github.com/Vikas-Maur/openui-console/releases/download/v0.3.0/openui-console-0.3.0.tgz
+npm install https://github.com/Vikas-Maur/openui-console/releases/download/v0.4.0/openui-console-0.4.0.tgz
 ```
 
 ```js
@@ -103,7 +96,7 @@ The URL above is an integration example. No model server ships with the playgrou
 - The console appends new messages. Native output prints changed blocks. Interactive output prints a fresh card. The library leaves log history intact. `ui.replay()` prints the current frame together.
 - Layout is linear. Tabs and accordions expose the selected content. Modals render inline. Markdown has basic headings and emphasis. Icon names appear as text. Remote images appear as descriptions and URLs to avoid automatic network requests. Local base64 PNG, JPEG, GIF and WebP images below the size cap can render inline.
 - Chrome supports styled SVG backgrounds. Other consoles may only show text. Use `ui.mode("compact")` for a text-first display or `ui.mode("wide")` for larger charts. Numeric summaries are available under **Chart data**.
-- Custom formatters use Chrome disclosures. The fallback supports keyboard controls, commands and explicit getter invocation. Browser prompts are for demo input only. Never enter secrets into a console. The runtime ignores model-provided regex rules and stores dates as ISO calendar strings.
+- Custom formatters use Chrome disclosures. The fallback supports commands and explicit getter invocation. Browser prompts are for demo input only. Never enter secrets into a console. The runtime ignores model-provided regex rules and stores dates as ISO calendar strings.
 - Tool calls use the functions you supply. Treat generated programs as untrusted. Restrict tool permissions. Handle events such as `open_url` in your own `onAction` callback. No generated JavaScript runs.
 
 ## Build from source
