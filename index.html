@@ -12,7 +12,7 @@
     <header>
       <div class="wrap">
         <div class="brand">
-          <img src="/assets/icon.svg" alt="" />OpenUI Console <span class="version">v0.1.0</span>
+          <img src="/assets/icon.svg" alt="" />OpenUI Console <span class="version">v0.2.0</span>
         </div>
         <nav>
           <button id="docs"><i data-icon="book"></i>Guide</button
@@ -33,9 +33,26 @@
           <p>Render OpenUI Lang directly in your browser’s DevTools console.</p>
         </div>
         <button id="instructions">
-          <i data-icon="terminal"></i>Open console <kbd id="shortcut">Ctrl Shift J</kbd>
+          <i data-icon="terminal"></i>Console guide <kbd id="shortcut">Ctrl Shift J</kbd>
         </button>
       </div>
+      <form id="request" role="search" aria-label="Find a local example">
+        <div class="prompt-line">
+          <i data-icon="terminal"></i>
+          <input
+            id="prompt"
+            aria-label="Ask for a local example"
+            aria-describedby="prompt-hint"
+            placeholder="Try “compare laptops”"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="300"
+          />
+          <span class="offline">Local examples</span>
+          <button id="ask" type="submit"><span>Ask</span> <i data-icon="enter"></i></button>
+        </div>
+        <div id="prompt-hint" role="status"></div>
+      </form>
       <div class="toolbar">
         <div id="examples" role="group" aria-label="Example programs"></div>
         <div class="run-tools">
@@ -93,9 +110,9 @@
       </div>
       <footer>
         <span
-          ><i data-icon="info"></i>The preview mirrors DevTools. Try
-          <button id="try">ui.ask("compare laptops")</button> in the console.</span
-        ><button id="keys"><i data-icon="keyboard"></i>Keyboard controls</button>
+          ><i data-icon="info"></i>The preview mirrors DevTools. Requests use six local demos and 82
+          component examples.</span
+        ><button id="keys"><i data-icon="keyboard"></i>Focus prompt <kbd>/</kbd></button>
       </footer>
     </main>
     <dialog id="guide">
@@ -107,13 +124,25 @@
         <h3>Open the real console</h3>
         <p>
           Press <kbd id="shortcut2"></kbd> or right-click the page, choose Inspect and select Console.
-          The page cannot open DevTools for you. Run <code>ui.replay()</code> if you missed the output.
+          Use the circular arrow above the preview to print the current output again.
         </p>
-        <div id="commands"></div>
+        <h3>Try it without commands</h3>
         <p>
-          In Chrome, expand the logged Actions object and click a property’s (…) to activate it. To use
-          arrow keys, turn on Keyboard controls and keep this page focused. Press Escape to stop.
+          Focus the page prompt, type <code>compare laptops</code> and press Enter. When the stream
+          finishes, press ↓ twice and Enter to filter by memory. With an empty prompt, ↑ and ↓ select a
+          control. Enter or Space activates it. Escape leaves the prompt.
         </p>
+        <p>
+          Chrome keeps keys typed in DevTools. To stay there, expand <strong>Ask</strong> and click the
+          (…) next to <strong>request</strong> to open a browser prompt. Expand
+          <strong>Actions</strong> and click a control’s (…) to use it.
+        </p>
+        <p>
+          Requests match local keywords or component names. Try <code>book a workshop</code>,
+          <code>API health</code> or <code>RadarChart</code>. No model or network connection is used.
+        </p>
+        <h3>Optional JavaScript commands</h3>
+        <div id="commands"></div>
         <h3>Component reference</h3>
         <input
           id="search"

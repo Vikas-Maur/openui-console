@@ -34,6 +34,7 @@ export function preview(frame: Frame, activate: (id: string) => void) {
       fragment.append(scroll)
     } else {
       const image = new Image()
+      image.className = b.kind
       image.alt = b.kind === 'image' ? b.alt : b.lines.join('\n')
       image.src =
         b.kind === 'image' ? b.url : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(b.svg)

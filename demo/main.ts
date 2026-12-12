@@ -2,6 +2,7 @@ import {
   createElement,
   BookOpen,
   ArrowUpRight,
+  CornerDownLeft,
   Terminal,
   Play,
   Square,
@@ -24,13 +25,15 @@ import { catalog, createConsoleUI, type Frame } from '../src'
 import { componentSource } from './catalog'
 import { editor } from './editor'
 import { preview } from './preview'
-import { examples, matchExample, type Example } from './examples'
+import { requestPrompt } from './prompt'
+import { examples, type Example } from './examples'
 import './style.css'
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const icons = {
   book: BookOpen,
   external: ArrowUpRight,
+  enter: CornerDownLeft,
   terminal: Terminal,
   play: Play,
   code: CodeXml,
@@ -56,8 +59,6 @@ let active: Example = 'Traffic',
   started = 0,
   session = 0,
   busy = false,
-  keyboard = false,
-  selected = -1,
   toastTimer = 0
 let lastFrame = ''
 function toast(message: string) {
@@ -83,6 +84,7 @@ function draw(frame: Frame) {
     preview(frame, activate)
     lastFrame = key
   }
+  requests.refresh(frame)
   el('status').textContent = frame.streaming
     ? 'Streaming'
     : frame.loading
@@ -122,6 +124,16 @@ function activate(id: string) {
     el('field-label').textContent = control.field.options?.join(' · ') || control.field.display
     const input = el<HTMLInputElement>('value')
     input.value = ''
+    const choices = control.field.options ?? []
+    input.placeholder = choices.length ? 'Use ↑ ↓ to choose or type a value' : 'Enter a value'
+    input.onkeydown = (event) => {
+      if (!choices.length || event.isComposing || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
+      event.preventDefault()
+      const i = choices.indexOf(input.value)
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      const start = i === -1 && step < 0 ? 0 : i
+      input.value = choices[(start + step + choices.length) % choices.length]
+    }
     el<HTMLFormElement>('field-form').onsubmit = (e) => {
       e.preventDefault()
       try {
@@ -148,6 +160,7 @@ async function run(slow = stream.checked) {
   const text = code.value
   const ticket = ++session
   const start = performance.now()
+  requests.reset()
   started = start
   message()
   el('result-scroll').scrollTop = 0
@@ -174,12 +187,16 @@ async function run(slow = stream.checked) {
   } catch (e) {
     failure(e)
   } finally {
-    if (ticket === session) running(false)
+    if (ticket === session) {
+      running(false)
+      requests.offerInConsole()
+    }
   }
 }
 function clear() {
   ++session
   ui.destroy()
+  requests.reset()
   running(false)
   message()
   el('preview').replaceChildren()
@@ -229,19 +246,19 @@ el('copy').onclick = async () => {
 el('replay').onclick = () => {
   if (!ui.source) return void run(false)
   ui.replay()
+  requests.offerInConsole()
   toast('Reprinted in DevTools')
 }
 el('docs').onclick = el('instructions').onclick = () => guide.showModal()
 el('close').onclick = () => guide.close()
-el('try').onclick = () => ask('compare laptops')
 const helpRows = [
-  ['ui.ask("compare laptops")', 'Stream one of six local examples.'],
+  ['ui.ask("compare laptops")', 'Find a demo or component by name.'],
   ['ui.click("ram")', 'Filter laptops by memory.'],
   ['ui.fill("email","a@b.co")', 'Edit a field in Booking.'],
   ['ui.mode("compact")', 'Use text for charts and tables in a narrow console.'],
   ['ui.mode("wide")', 'Print larger charts.'],
   ['ui.help()', 'List controls for the current program.'],
-  ['ui.keys()', 'Toggle page keyboard controls.'],
+  ['ui.keys()', 'Focus or leave the page prompt.'],
   ['ui.render(\'root = CardHeader("Hi")\')', 'Render any OpenUI Lang string.'],
 ]
 for (const [cmd, about] of helpRows) {
@@ -273,60 +290,38 @@ function reference() {
 }
 search.oninput = reference
 reference()
-function keys(enabled = !keyboard) {
-  keyboard = enabled
-  selected = -1
-  el('keys').setAttribute('aria-pressed', String(enabled))
-  if (enabled) {
-    code.blur()
-    toast('Focus this page. Use ↑ ↓ to select and Enter to activate. Escape exits.')
-    console.log('Focus the page · ↑ ↓ to select · Enter to activate · Esc to exit')
-  } else toast('Keyboard controls off')
-}
-el('keys').onclick = () => keys()
+const requests = requestPrompt(activate, (request) =>
+  'example' in request
+    ? choose(request.example, stream.checked)
+    : showComponent(request.component, stream.checked),
+)
+const { ask, keys } = requests
+el('keys').onclick = () => keys(true)
 document.addEventListener('keydown', (event) => {
-  if (guide.open || dialog.open) return
+  if (guide.open || dialog.open || event.isComposing) return
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault()
     toggleRun()
-    return
-  }
-  if (!keyboard || document.activeElement === code) return
-  if (event.key === 'Escape') {
-    keys(false)
-    return
-  }
-  const controls = ui.frame.controls
-  if (!controls.length || ui.frame.streaming) return
-  const index = ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].indexOf(event.key)
-  if (index !== -1) {
+  } else if (
+    event.key === '/' &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !(event.target as HTMLElement).closest('input, textarea, [contenteditable]')
+  ) {
     event.preventDefault()
-    selected =
-      selected === -1 ? 0 : (selected + (index > 1 ? 1 : -1) + controls.length) % controls.length
-    el('preview').querySelectorAll('button')[selected]?.focus()
-    console.log('%c› %s', 'color:#bba6ff;font-weight:bold', controls[selected].label)
-  } else if ((event.key === 'Enter' || event.key === ' ') && controls[selected]) {
-    event.preventDefault()
-    void ui.click(controls[selected].id).catch(failure)
+    keys(true)
   }
 })
-function ask(prompt: string) {
-  const name = matchExample(prompt)
-  if (!name) {
-    console.log('Local examples: ' + Object.keys(examples).join(', '))
-    return
-  }
-  return choose(name, true)
-}
-function showComponent(name: string) {
+function showComponent(name: string, slow = false) {
   set(componentSource(name))
   for (const b of el('examples').querySelectorAll('button')) b.setAttribute('aria-pressed', 'false')
-  return run(false)
+  return run(slow)
 }
 const api = Object.assign(ui, { ask, keys, demo: choose, examples, catalog, component: showComponent })
 Object.assign(window, { ui: api })
 console.log(
-  '%cOpenUI Console %c  ui.help() · ui.ask("compare laptops") · ui.mode("compact")',
+  '%cOpenUI Console %c  Use Ask below, or focus the page prompt and type “compare laptops”.',
   'background:#312952;color:#dccfff;padding:3px 6px;font-weight:bold',
   'color:#9383df',
 )

@@ -8,17 +8,21 @@ Render OpenUI Lang inside the browser’s DevTools console. Stream a dashboard, 
 
 ## Try it in Chrome
 
-1. Open the downloaded HTML file. No server, account, API key or extension is required.
-2. Open the Console with **Ctrl Shift J** on Windows/Linux or **Option Command J** on macOS. Type `ui.replay()` to see the current frame.
-3. Expand **Actions** and click the `(…)` next to **monthly**. Watch the chart and table change. The same action is available as `await ui.click("monthly")`.
+1. Open the downloaded HTML file. Press **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS. If the console is empty, click the circular arrow above the page preview.
+2. Click the page prompt, type **compare laptops** and press **Enter**. Watch the table and bar chart appear in DevTools.
+3. Once the stream finishes, press **↓** twice and **Enter**. The "16 GB or more" filter removes the 8 GB model. Press **↑** and **Space** to bring it back.
+
+Prefer to stay in DevTools? Expand **Ask**, click the `(…)` beside **request** and type **compare laptops** in the browser dialog. Expand the new **Actions** object and click the `(…)` beside **ram**. Neither path requires JavaScript commands.
+
+Chrome keeps keystrokes typed in DevTools. The page shortcut **/** focuses the prompt when the page has focus and you are outside an editor. With an empty prompt, arrow keys select controls. **Enter** or **Space** activates the selection. **Escape** leaves the prompt. Try **book a workshop** to edit fields or **show a radar chart** to run a component example.
 
 These are captures of Chromium DevTools with the sidebar closed and open. The chart scales with the space available. Chrome may hide native table columns. Use `ui.mode("compact")` to read each row as labeled text.
 
 <img src="assets/devtools.png" width="49%" alt="Chromium Console with a traffic chart, native table and expanded getter actions"> <img src="assets/sidebar.png" width="49%" alt="The same console with its sidebar open, a smaller chart, and fewer visible table columns">
 
-### Run an example
+### Optional JavaScript API
 
-Type these in the playground’s DevTools console.
+These commands run the same example in the playground’s DevTools console.
 
 ```js
 await ui.ask("compare laptops")
@@ -26,7 +30,7 @@ await ui.click("ram")
 ui.help()
 ```
 
-`ui.ask` matches keywords to six local examples with fictional data. It simulates model delivery by sending small chunks. The renderer accepts arbitrary OpenUI Lang via `ui.render` or `ui.stream`. The playground editor and mirror are optional. The standalone library works on an empty page.
+The prompt and `ui.ask` match six local demos by keyword and 82 component examples by name. All data is fictional. The Stream switch sends the chosen program in small chunks. No model, server or API key is involved. The renderer accepts arbitrary OpenUI Lang via `ui.render` or `ui.stream`. The playground editor and mirror are optional. The standalone library works on an empty page.
 
 | Playground command | What happens |
 | --- | --- |
@@ -36,14 +40,14 @@ ui.help()
 | `ui.demo("Inventory")` | Edit a cell with `ui.fill("stock.a.qty", 9)`, then `ui.click("stock.save")`. |
 | `ui.demo("Queries")` | Change region with `ui.click("west")`. A local asynchronous tool returns the new latency. |
 | `ui.component("RadarChart")` | Run a catalog example. The Guide has searchable signatures and examples for all 82 names. |
-| `ui.keys()` | Focus the page and use arrow keys and Enter. Escape exits. Keys typed into DevTools stay in DevTools. |
+| `ui.keys()` | Toggle focus on the playground prompt. The browser still needs page focus to deliver keystrokes. |
 
 ## Install the renderer
 
 Use the release tarball with an ESM project. The package has not been published to the npm registry.
 
 ```sh
-npm install https://github.com/Vikas-Maur/openui-console/releases/download/v0.1.0/openui-console-0.1.0.tgz
+npm install https://github.com/Vikas-Maur/openui-console/releases/download/v0.2.0/openui-console-0.2.0.tgz
 ```
 
 ```js
@@ -92,7 +96,7 @@ The URL above is an integration example. No model server ships with the playgrou
 - The console appends new messages. Updates print changed blocks. Previous output remains visible. `ui.replay()` prints the current frame together.
 - Layout is linear. Tabs and accordions expose the selected content. Modals render inline. Markdown has basic headings and emphasis. Icon names appear as text. Remote images appear as descriptions and URLs to avoid automatic network requests. Local base64 PNG, JPEG, GIF and WebP images below the size cap can render inline.
 - Chrome supports styled SVG backgrounds. Other consoles may only show text. Use `ui.mode("compact")` for a text-first display or `ui.mode("wide")` for larger charts. Numeric summaries are available under **Chart data**.
-- Controls use commands or explicit getter invocation. A colored label itself has no DOM click handler. Browser prompts are for demo input only. Never enter secrets into a console. The runtime ignores model-provided regex rules and stores dates as ISO calendar strings.
+- Controls use the playground keyboard, commands or explicit getter invocation. A colored label itself has no DOM click handler. Browser prompts are for demo input only. Never enter secrets into a console. The runtime ignores model-provided regex rules and stores dates as ISO calendar strings.
 - Tool calls use the functions you supply. Treat generated programs as untrusted. Restrict tool permissions. Handle events such as `open_url` in your own `onAction` callback. No generated JavaScript runs.
 
 ## Build from source

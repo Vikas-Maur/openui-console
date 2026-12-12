@@ -73,10 +73,10 @@ export type Example = keyof typeof examples
 
 export function matchExample(prompt: string): Example | undefined {
   const text = prompt.toLowerCase()
-  if (/laptop|computer|ram|compare/.test(text)) return 'Laptops'
-  if (/book|form|signup|workshop|email/.test(text)) return 'Booking'
-  if (/stock|inventory|edit/.test(text)) return 'Inventory'
-  if (/portfolio|pie|donut|invest/.test(text)) return 'Portfolio'
-  if (/latency|health|api|query/.test(text)) return 'Queries'
-  if (/traffic|visitor|analytics|area|chart/.test(text)) return 'Traffic'
+  if (/\b(laptops?|computers?|ram|notebooks?)\b/.test(text)) return 'Laptops'
+  if (/\b(book|booking|forms?|sign[ -]?up|workshops?|email|reserve)\b/.test(text)) return 'Booking'
+  if (/\b(portfolio|pie|donut|invest(?:ment|ments|ing)?|allocation)\b/.test(text)) return 'Portfolio'
+  if (/\b(stock|inventory|edit|quantit(?:y|ies))\b/.test(text)) return 'Inventory'
+  if (/\b(latency|health|api|quer(?:y|ies)|regions?)\b/.test(text)) return 'Queries'
+  if (/\b(traffic|visitors?|analytics|area|charts?|dashboard)\b/.test(text)) return 'Traffic'
 }

@@ -2,7 +2,40 @@
 
 A renderer translates a description of an interface into something a person can see and use. Our input is OpenUI Lang. Our output is a sequence of browser console calls. A language model can write the input, but we can also write it ourselves. That makes the renderer easy to test.
 
-Open the offline playground in Chromium. Keep the Console tab open while trying these examples. Everything below uses the playground’s existing `ui` object.
+Open the offline playground in Chromium. Keep the Console tab open while trying these examples. The playground already has a `ui` object. The JavaScript snippets below let you inspect what the keyboard does.
+
+## Try one request without JavaScript
+
+Type **compare laptops** into the page prompt and press **Enter**. The words select a local example. You can see its entire OpenUI program in the source panel.
+
+```text
+"compare laptops" → Laptops example
+```
+
+[requests.ts](../demo/requests.ts) first looks for a component name. For example, "show a radar chart" becomes `radarchart` and matches `RadarChart`. If that fails, [examples.ts](../demo/examples.ts) looks for keywords such as "laptops". An unmatched request leaves the current program in place. This is a local lookup. It cannot invent a new interface or fetch current prices.
+
+```text
+"compare laptops" → Laptops example → OpenUI source → console table and chart
+```
+
+Wait for the stream to finish. With the request box empty, press **↓** twice. [prompt.ts](../demo/prompt.ts) reads the list of controls in the current frame and selects the second one, `ram`. Press **Enter**. Look for these lines in the source panel.
+
+```text
+$pro = false
+ram = Button("16 GB or more", @Set($pro,true))
+```
+
+The declaration supplies the initial value. The button changes the value in memory, so the source still says `false` after the click. You can inspect the current value with `ui.state.$pro`. The expressions for names, memory and prices all read that same variable. The table and the chart update together.
+
+```text
+"compare laptops" → Laptops example → OpenUI source → console table and chart
+                                            ↑                    │
+                                       $pro = true ← ram ← ↓ ↓ Enter
+```
+
+Chrome sends keystrokes to whichever window or panel has focus. A web page cannot read keys typed in the DevTools command line. Keep the page prompt focused to use the arrows. When it contains text, they move the caret normally. Selecting a field and pressing Enter opens an editor. Try **book a workshop**, enter a sample email, then use the arrows in the topic editor to select an option.
+
+To start inside DevTools, expand **Ask** and click the `(…)` beside **request**. Chrome reads a JavaScript property called a getter. The getter schedules a browser dialog and sends its answer through the same lookup. Section 3 shows how the other clickable entries work. These shortcuts belong to the demo. The library only needs OpenUI source and a console.
 
 ## 1. Start with a string
 
