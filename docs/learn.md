@@ -35,7 +35,7 @@ The declaration supplies the initial value. The button changes the value in memo
 
 Chrome sends keystrokes to whichever window or panel has focus. A web page cannot read keys typed in the DevTools command line. Keep the page prompt focused to use the arrows. When it contains text, they move the caret normally. Selecting a field and pressing Enter opens an editor. Try **book a workshop**, enter a sample email, then use the arrows in the topic editor to select an option.
 
-To start inside DevTools, expand **Ask** and click the `(…)` beside **request**. Chrome reads a JavaScript property called a getter. The getter schedules a browser dialog and sends its answer through the same lookup. Section 3 shows how the other clickable entries work. These shortcuts belong to the demo. The library only needs OpenUI source and a console.
+To start inside DevTools, click **Ask for another example**. With custom formatters off, expand **Ask** and click the `(…)` beside **request**. Chrome reads a JavaScript property called a getter. The getter schedules a browser dialog and sends its answer through the same lookup. Section 3 shows how the other clickable entries work. These shortcuts belong to the demo. The library only needs OpenUI source and a console.
 
 ## 1. Start with a string
 
@@ -108,9 +108,31 @@ Run `ui.patch('title = CardHeader("Group size " + $count)')`. The label changes 
 
 ### Why the mouse works
 
-A browser page cannot attach a click listener to a console label. JavaScript objects can have **getters**, properties that run a function when someone reads them. Chromium shows these as `(…)` inside an expanded object. Expand **Actions** and click the dots beside `reset`. That requests the property’s value and runs the action. Expanding the object alone does not press a button.
+A browser page cannot attach an HTML click listener to a line in DevTools. Chrome does let a page describe how to display a JavaScript object. This is called a **custom formatter**. Open DevTools, press **F1**, choose **Preferences → Console → Enable custom formatters**, then select Laptops on the page.
 
-Each new program increments a revision number. An old getter checks that revision before invoking a control, so yesterday’s printed button cannot trigger a new program with the same ID. Treat getters as active code. Inspecting a property can have side effects.
+[formatters.ts](../src/formatters.ts) builds a card using JSONML, a tree of arrays. For example, `["span", {}, "All models"]` describes a text label. Chrome accepts a small set of tags and styles. It controls the actual layout. Each clickable control uses a separate nested object.
+
+```text
+Chrome asks for the card header → the formatter returns the visible layout
+```
+
+Chrome also asks if the nested object has a body. A yes lets you open that object by clicking its label. The formatter keeps a WeakMap of objects it created. For unrelated objects it returns null without reading their properties.
+
+```text
+Click "16 GB or more" → Chrome asks for its body → the formatter queues the filter
+```
+
+For a button the formatter consumes the callback once and schedules it after the inspector finishes reading. For a table, the body is just data. This is why expanding the table leaves the filter alone. Choice fields supply their values to the same field adapter as `ui.fill`. A slider supplies steps. Free text goes through a browser prompt.
+
+```text
+Click "16 GB or more" → open → run the filter → $pro becomes true → fresh card
+```
+
+Chrome caches the first expansion. The renderer prints a new card and retires the old controls. It checks both the current menu and the program revision. A late click cannot run a control in a replacement program. A script that reads an action property can also run it, so use sample data and keep real side effects behind host permission checks.
+
+If Chrome skips the formatter, the renderer falls back to ordinary console calls and an object with **getters**. A getter is a property that runs a function when read. Expand **OpenUI · actions** and click the dots beside an entry to read it. The page's [pinned controls](../demo/dock.ts) work with either display mode.
+
+By default, old output stays in the Console. For a dedicated demo, **Clear on update** lets the playground call `console.clear()` before each completed update. This affects all console messages. The library never clears the console itself. Keep that checkbox off when debugging other code.
 
 ## 4. Stream an answer in pieces
 
@@ -149,7 +171,7 @@ ui.mode("standard")
 ui.mode("wide")
 ```
 
-Compact mode prints chart summaries and labeled rows. The other two modes use native tables because DevTools provides inspection and column sorting. The tradeoff is that Chrome controls how many columns fit.
+Compact mode prints chart summaries and labeled rows. The native fallback uses console tables for inspection and column sorting. A formatted card with a chart tucks its table behind a disclosure to save space. The tradeoff is that Chrome controls how many columns fit.
 
 ## 6. Follow a form and an asynchronous tool
 

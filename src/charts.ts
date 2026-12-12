@@ -57,7 +57,7 @@ export const CHART_HEIGHT = 190
 const W = CHART_WIDTH
 const H = CHART_HEIGHT
 const PAD = 14
-const CW = 5.4 // approx monospace glyph advance at font-size 9
+const CW = 6.1 // approx monospace glyph advance at font-size 10
 const MAX_SVG = 64 * 1024
 const MAX_SCAN = 5000 // never iterate further into an input array
 const MAX_ABS = 1e15
@@ -79,11 +79,11 @@ const LIMITS = {
 const C = {
   bg: '#0a0f1e',
   border: '#1c2440',
-  grid: '#171e35',
+  grid: '#212c47',
   axis: '#323d66',
   text: '#d8dbf2',
-  muted: '#8a92b8',
-  faint: '#5a6390',
+  muted: '#c7d2ed',
+  faint: '#a8b6d7',
 }
 const PALETTE = ['#a78bfa', '#51e5b4', '#fbbf24', '#38bdf8', '#f472b6', '#a3e635', '#fb923c', '#cbd5e1']
 const FONT = 'ui-monospace,SFMono-Regular,Menlo,Consolas,Liberation Mono,monospace'
@@ -428,7 +428,7 @@ interface TextOpts {
 function t(x: number, y: number, s: string, o: TextOpts = {}): string {
   if (!s) return ''
   const a = o.anchor && o.anchor !== 'start' ? ` text-anchor="${o.anchor}"` : ''
-  const sz = o.size && o.size !== 9 ? ` font-size="${o.size}"` : ''
+  const sz = o.size && o.size !== 10 ? ` font-size="${o.size}"` : ''
   const w = o.weight ? ` font-weight="${o.weight}"` : ''
   const r = o.rotate ? ` transform="rotate(${o.rotate} ${f(x)} ${f(y)})"` : ''
   return `<text x="${f(x)}" y="${f(y)}"${a} fill="${o.fill ?? C.muted}"${sz}${w}${r}>${esc(s)}</text>`
@@ -456,7 +456,7 @@ function shell(
   const subEnd = subtitle ? titleEnd + 8 + Math.min(len(subtitle), 34) * CW : titleEnd
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" ` +
-    `font-family="${FONT}" font-size="9">` +
+    `font-family="${FONT}" font-size="10">` +
     (defs ? `<defs>${defs}</defs>` : '') +
     `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="10" fill="${C.bg}" stroke="${C.border}"/>` +
     t(PAD, 18, title, { fill: C.text, size: 11, weight: 600 }) +
@@ -774,7 +774,7 @@ function renderCartesian(
 
   if (kind === 'bar') {
     const band = (fr.x1 - fr.x0) / n
-    const bw = stacked ? Math.min(band * 0.72, 36) : Math.min((band * 0.76) / S, 28)
+    const bw = stacked ? Math.min(band * 0.72, 36) : Math.min((band * 0.68) / S, 54)
     const gw = stacked ? bw : bw * S
     xs = cd.labels.map((_, i) => fr.x0 + band * (i + 0.5))
     const gap = !stacked && S > 1 && bw > 4 ? 1 : 0
@@ -798,11 +798,12 @@ function renderCartesian(
         const h = Math.max(Math.abs(ya - yb), v !== 0 ? 0.8 : 0)
         body += rect(x, top, bw - gap, h, color(si), Math.min(2, bw / 4))
         if (showVals) {
-          const ly = v >= 0 ? top - 4 : top + h + 10
+          const ly = v >= 0 ? top - 5 : top + h + 10
           body += t(cx, clamp(ly, fr.y0 - 2, fr.y1 + 1), fmt(v), {
             anchor: 'middle',
-            fill: C.muted,
-            size: 8,
+            fill: C.text,
+            size: band >= 55 ? 11 : 9,
+            weight: 600,
           })
         }
       })

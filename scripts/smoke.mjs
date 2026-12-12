@@ -121,6 +121,27 @@ try {
   await page.setViewportSize({ width: 375, height: 760 })
   await page.getByRole('button', { name: 'Traffic' }).click()
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+  await page.locator('#preview img').click()
+  assert(await page.locator('#zoom').isVisible())
+  assert.match(await page.innerText('#zoom pre'), /Visitors/)
+  await press('Escape')
+  await page.setViewportSize({ width: 1440, height: 360 })
+  const dock = page.locator('#dock-controls')
+  assert.equal(logs.filter(([type]) => type === 'clear').length, 0)
+  await page.check('#replace')
+  await dock.getByText('30 days').click()
+  assert.equal(logs.filter(([type]) => type === 'clear').length, 1)
+  await page.uncheck('#replace')
+  assert.equal(await page.evaluate(() => window.ui.state.$range), '30d')
+  await dock.locator('select').selectOption('wide')
+  assert.equal(await page.evaluate(() => window.ui.displayMode), 'wide')
+  await page.getByRole('button', { name: 'Booking', exact: true }).click()
+  await dock.getByText('Tool calls').click()
+  await dock.locator('input[type=range]').fill('3')
+  assert.deepEqual(
+    await page.evaluate(() => window.ui.frame.controls.slice(1, 3).map((c) => c.field.value)),
+    ['tools', [3]],
+  )
   // Load the packaged renderer by itself on a blank host. No demo code or DOM output.
   await page.goto('about:blank')
   await page.addScriptTag({

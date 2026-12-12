@@ -19,12 +19,16 @@ export interface Options extends RendererCallbacks {
   tools?: ToolProviderInput
   initialState?: Record<string, unknown>
   mode?: Mode
+  /** Offer clickable actions when Chrome custom formatters are enabled. */
+  interactive?: boolean
+  /** Return true when the host reset its output and needs the whole frame. */
+  beforeSnapshot?: () => boolean
   onFrame?: (frame: Frame) => void
 }
 
 export function createConsoleUI(options: Options = {}) {
   const out = options.console ?? console
-  const print = printer(out)
+  const print = printer(out, options.interactive, options.beforeSnapshot)
   const local = new Map<string, unknown>()
   let mode = options.mode ?? 'standard'
   let source = '',
@@ -87,10 +91,28 @@ export function createConsoleUI(options: Options = {}) {
     print(
       frame,
       mode,
-      (id) => {
-        if (generation === revision) void click(id).catch((e) => out.warn('%s', String(e)))
+      (id, value) => {
+        if (generation !== revision) return
+        const failed = (e: unknown) => {
+          if (generation !== revision) return
+          paint()
+          out.warn('%s', String(e))
+        }
+        if (value === undefined) void click(id).catch(failed)
+        else {
+          try {
+            fill(id, value)
+          } catch (e) {
+            failed(e)
+          }
+        }
       },
       reset,
+      (next) => {
+        if (generation !== revision || streaming) return
+        mode = next
+        paint(true)
+      },
     )
     options.onFrame?.(frame)
   }
@@ -193,6 +215,9 @@ export function createConsoleUI(options: Options = {}) {
     click,
     fill,
     help,
+    get displayMode() {
+      return mode
+    },
     get frame() {
       return frame
     },

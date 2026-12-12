@@ -4,21 +4,26 @@
 
 Render OpenUI Lang inside the browser’s DevTools console. Stream a dashboard, change a filter, submit a form or run a tool without mounting a component on the page.
 
-[Download the offline playground](https://github.com/Vikas-Maur/openui-console/releases/latest/download/openui-console.html) · [Browser script](https://github.com/Vikas-Maur/openui-console/releases/latest/download/openui-console.global.js) · [How it works](docs/learn.md) · [Conformance results](conformance/README.md)
+[Live playground](https://openui-console.vercel.app) · [Download the offline playground](https://github.com/Vikas-Maur/openui-console/releases/latest/download/openui-console.html) · [Browser script](https://github.com/Vikas-Maur/openui-console/releases/latest/download/openui-console.global.js) · [How it works](docs/learn.md) · [Conformance results](conformance/README.md)
 
 ## Try it in Chrome
 
-1. Open the downloaded HTML file. Press **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS. If the console is empty, click the circular arrow above the page preview.
-2. Click the page prompt, type **compare laptops** and press **Enter**. Watch the table and bar chart appear in DevTools.
-3. Once the stream finishes, press **↓** twice and **Enter**. The "16 GB or more" filter removes the 8 GB model. Press **↑** and **Space** to bring it back.
+1. Open the [offline playground](https://github.com/Vikas-Maur/openui-console/releases/latest/download/openui-console.html). Open Chrome DevTools with **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS.
+2. For clickable cards, press **F1** inside DevTools. Go to **Preferences → Console** and check **Enable custom formatters**. Close Settings and select **Laptops** on the page.
+3. In the Console, click **16 GB or more**. The new card shows two models. Click **Enlarge chart** or open **Table** to see the exact prices.
+4. Select **Booking**. In the Console, click **Edit email**, enter a sample address, pick a workshop and click **+ 1**. Click **Confirm booking** to validate the form locally.
 
-Prefer to stay in DevTools? Expand **Ask**, click the `(…)` beside **request** and type **compare laptops** in the browser dialog. Expand the new **Actions** object and click the `(…)` beside **ram**. Neither path requires JavaScript commands.
+![Chrome DevTools showing the laptop comparison after clicking the memory filter](assets/interactive.png)
 
-Chrome keeps keystrokes typed in DevTools. The page shortcut **/** focuses the prompt when the page has focus and you are outside an editor. With an empty prompt, arrow keys select controls. **Enter** or **Space** activates the selection. **Escape** leaves the prompt. Try **book a workshop** to edit fields or **show a radar chart** to run a component example.
+Chrome displays each action as an expandable object. Opening it runs the action once. Use the newest card for the next interaction. Opening **Table** or **Chart data** only reveals values. The optional **Clear on update** checkbox clears the entire Console before each completed update. It starts off. Chrome's **Preserve log** can prevent clearing.
 
-These are captures of Chromium DevTools with the sidebar closed and open. The chart scales with the space available. Chrome may hide native table columns. Use `ui.mode("compact")` to read each row as labeled text.
+<img src="assets/compare.png" width="49%" alt="A side-docked Console with the table expanded above the chart"> <img src="assets/booking.png" width="49%" alt="The booking form with choices and seat controls inside DevTools">
 
-<img src="assets/devtools.png" width="49%" alt="Chromium Console with a traffic chart, native table and expanded getter actions"> <img src="assets/sidebar.png" width="49%" alt="The same console with its sidebar open, a smaller chart, and fewer visible table columns">
+### Without custom formatters
+
+Chrome shows a native table, a larger SVG chart and an expandable **OpenUI · actions** object. Click the `(…)` beside a property to run it. The label by itself is plain text. On a short page, a control bar appears directly above bottom-docked DevTools. On a taller page, use the keyboard icon above the preview to pin it. The bar includes a chart size picker, filters and form controls. Click a chart on the page to enlarge it and inspect its values.
+
+Chrome keeps keystrokes typed in DevTools. On the page, press **/** outside the editor to focus the request box. Type **compare laptops** and press **Enter**. After the stream finishes, press **↓** twice and **Enter** to filter by memory. **Escape** leaves the prompt.
 
 ### Optional JavaScript API
 
@@ -47,19 +52,21 @@ The prompt and `ui.ask` match six local demos by keyword and 82 component exampl
 Use the release tarball with an ESM project. The package has not been published to the npm registry.
 
 ```sh
-npm install https://github.com/Vikas-Maur/openui-console/releases/download/v0.2.0/openui-console-0.2.0.tgz
+npm install https://github.com/Vikas-Maur/openui-console/releases/download/v0.3.0/openui-console-0.3.0.tgz
 ```
 
 ```js
 import { createConsoleUI } from 'openui-console'
 
-const ui = createConsoleUI()
+const ui = createConsoleUI({ interactive: true })
 ui.render(`root = Card([title, Buttons([next])])
 $n = 1
 title = CardHeader("Count " + $n)
 next = Button("Add one", @Set($n, $n + 1))`)
 await ui.click("next")
 ```
+
+The playground enables `interactive`. The standalone library defaults to plain console output. When enabled, the library registers a formatter that only recognizes objects it created. Use it for local actions. Treat opening a control as executing code. Keep irreversible operations behind separate confirmation in the host.
 
 For a plain HTML page, put the downloaded script beside your page and use its global export.
 
@@ -93,10 +100,10 @@ The URL above is an integration example. No model server ships with the playgrou
 
 ### Boundaries
 
-- The console appends new messages. Updates print changed blocks. Previous output remains visible. `ui.replay()` prints the current frame together.
+- The console appends new messages. Native output prints changed blocks. Interactive output prints a fresh card. The library leaves log history intact. `ui.replay()` prints the current frame together.
 - Layout is linear. Tabs and accordions expose the selected content. Modals render inline. Markdown has basic headings and emphasis. Icon names appear as text. Remote images appear as descriptions and URLs to avoid automatic network requests. Local base64 PNG, JPEG, GIF and WebP images below the size cap can render inline.
 - Chrome supports styled SVG backgrounds. Other consoles may only show text. Use `ui.mode("compact")` for a text-first display or `ui.mode("wide")` for larger charts. Numeric summaries are available under **Chart data**.
-- Controls use the playground keyboard, commands or explicit getter invocation. A colored label itself has no DOM click handler. Browser prompts are for demo input only. Never enter secrets into a console. The runtime ignores model-provided regex rules and stores dates as ISO calendar strings.
+- Custom formatters use Chrome disclosures. The fallback supports keyboard controls, commands and explicit getter invocation. Browser prompts are for demo input only. Never enter secrets into a console. The runtime ignores model-provided regex rules and stores dates as ISO calendar strings.
 - Tool calls use the functions you supply. Treat generated programs as untrusted. Restrict tool permissions. Handle events such as `open_url` in your own `onAction` callback. No generated JavaScript runs.
 
 ## Build from source

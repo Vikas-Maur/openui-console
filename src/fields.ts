@@ -17,6 +17,9 @@ export interface Field {
   display: string
   options?: string[]
   value: unknown
+  /** Direct choices for mouse input, shared by DevTools and the playground. */
+  readonly choices?: { label: string; selected: boolean; value: unknown }[]
+  readonly slider?: { min: number; max: number; step: number }
   set(value: unknown): void
   validate(): string | undefined
   activate?(): void
@@ -264,6 +267,16 @@ function sliderField(props: Props, b: Base): Field {
   b.hydrate(defaults.length ? defaults.map(snap) : undefined)
   return {
     name: b.name,
+    slider: { min, max, step },
+    get choices() {
+      const vals = current()
+      if (vals && vals.length > 1) return []
+      const n = vals?.[0] ?? min
+      return [
+        ...(n > min ? [{ label: '− ' + step, value: snap(n - step), selected: false }] : []),
+        ...(n < max ? [{ label: '+ ' + step, value: snap(n + step), selected: false }] : []),
+      ]
+    },
     get display() {
       const vals = current()
       const width = 20
@@ -393,6 +406,9 @@ function choiceField(props: Props, type: string, b: Base): Field {
   return {
     name: b.name,
     options: items.map((i) => i.label),
+    get choices() {
+      return items.map((i) => ({ label: i.label, selected: current() === i.key, value: i.key }))
+    },
     get display() {
       const v = current()
       if (radio) return items.map((i) => `${i.key === v ? '◉' : '○'} ${describe(i)}`).join('\n')
@@ -453,6 +469,21 @@ function chipsField(props: Props, type: string, b: Base): Field {
   const f: Field = {
     name: b.name,
     options: enabled.map((i) => i.label),
+    get choices() {
+      const sel = selection()
+      return enabled.map((i) => {
+        const selected = sel.includes(i.key)
+        const value =
+          mode === 'single'
+            ? selected
+              ? []
+              : [i.key]
+            : selected
+              ? sel.filter((k) => k !== i.key)
+              : [...sel, i.key]
+        return { label: i.label, selected, value }
+      })
+    },
     get display() {
       const sel = selection()
       if (cards) {
@@ -505,6 +536,14 @@ function toggleField(props: Props, type: string, b: Base): Field {
   const f: Field = {
     name: b.name,
     options: items.map((i) => i.label),
+    get choices() {
+      const agg = aggregate()
+      return items.map((i) => ({
+        label: i.label,
+        selected: agg[i.key]!,
+        value: { [i.key]: !agg[i.key] },
+      }))
+    },
     get display() {
       const agg = aggregate()
       return items

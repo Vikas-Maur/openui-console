@@ -38,6 +38,24 @@ export function preview(frame: Frame, activate: (id: string) => void) {
       image.alt = b.kind === 'image' ? b.alt : b.lines.join('\n')
       image.src =
         b.kind === 'image' ? b.url : 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(b.svg)
+      if (b.kind === 'chart') {
+        image.tabIndex = 0
+        image.title = 'Enlarge chart and inspect values'
+        image.setAttribute('role', 'button')
+        image.setAttribute('aria-label', image.title)
+        image.onclick = () => {
+          const dialog = document.querySelector<HTMLDialogElement>('#zoom')!
+          dialog.querySelector('img')!.src = image.src
+          dialog.querySelector('pre')!.textContent = b.lines.join('\n')
+          dialog.showModal()
+        }
+        image.onkeydown = (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            image.click()
+          }
+        }
+      }
       fragment.append(image)
     }
   }

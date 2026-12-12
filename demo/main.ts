@@ -23,6 +23,7 @@ import {
 } from 'lucide'
 import { catalog, createConsoleUI, type Frame } from '../src'
 import { componentSource } from './catalog'
+import { dock } from './dock'
 import { editor } from './editor'
 import { preview } from './preview'
 import { requestPrompt } from './prompt'
@@ -79,9 +80,22 @@ function failure(e: unknown) {
 }
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 function draw(frame: Frame) {
-  const key = JSON.stringify([frame.blocks, frame.streaming])
+  const key = JSON.stringify([frame.blocks, frame.streaming, ui.displayMode])
   if (key !== lastFrame) {
     preview(frame, activate)
+    dock(
+      frame,
+      activate,
+      (id, value) => {
+        try {
+          ui.fill(id, value)
+        } catch (e) {
+          failure(e)
+        }
+      },
+      ui.mode,
+      ui.displayMode,
+    )
     lastFrame = key
   }
   requests.refresh(frame)
@@ -100,6 +114,12 @@ function draw(frame: Frame) {
 }
 const ui = createConsoleUI({
   onFrame: draw,
+  interactive: true,
+  beforeSnapshot() {
+    if (!el<HTMLInputElement>('replace').checked) return false
+    console.clear()
+    return true
+  },
   tools: {
     health: async (args) => {
       await wait(350)
@@ -146,6 +166,11 @@ function activate(id: string) {
     dialog.showModal()
     input.focus()
   } else void ui.click(id).catch(failure)
+}
+el('pin').onclick = () => {
+  const pinned = document.body.classList.toggle('pinned')
+  el('pin').setAttribute('aria-pressed', String(pinned))
+  if (!pinned) el<HTMLInputElement>('replace').checked = false
 }
 el('cancel').onclick = () => dialog.close()
 
@@ -200,6 +225,7 @@ function clear() {
   running(false)
   message()
   el('preview').replaceChildren()
+  el('dock-controls').replaceChildren()
   el('summary').textContent = el('timing').textContent = ''
   el('status').textContent = 'Cleared'
 }
@@ -243,7 +269,7 @@ el('copy').onclick = async () => {
     toast('Source selected. Use your copy shortcut.')
   }
 }
-el('replay').onclick = () => {
+el('dock-replay').onclick = el('replay').onclick = () => {
   if (!ui.source) return void run(false)
   ui.replay()
   requests.offerInConsole()
@@ -298,7 +324,7 @@ const requests = requestPrompt(activate, (request) =>
 const { ask, keys } = requests
 el('keys').onclick = () => keys(true)
 document.addEventListener('keydown', (event) => {
-  if (guide.open || dialog.open || event.isComposing) return
+  if (guide.open || dialog.open || el<HTMLDialogElement>('zoom').open || event.isComposing) return
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault()
     toggleRun()
@@ -321,7 +347,7 @@ function showComponent(name: string, slow = false) {
 const api = Object.assign(ui, { ask, keys, demo: choose, examples, catalog, component: showComponent })
 Object.assign(window, { ui: api })
 console.log(
-  '%cOpenUI Console %c  Use Ask below, or focus the page prompt and type “compare laptops”.',
+  '%cOpenUI Console %c  For clickable cards: F1 → Preferences → Console → Enable custom formatters, then replay.',
   'background:#312952;color:#dccfff;padding:3px 6px;font-weight:bold',
   'color:#9383df',
 )

@@ -1,3 +1,4 @@
+import { actionMenu } from '../src/formatters'
 import type { Frame } from '../src'
 import { matchRequest, type LocalRequest } from './requests'
 
@@ -126,18 +127,28 @@ export function requestPrompt(
     } else input.select()
   }
   function offerInConsole() {
-    console.log('%cAsk · expand and click (…) %o', 'color:#69dab1', {
-      get request() {
-        // Let DevTools finish evaluating the getter before opening a modal dialog.
-        setTimeout(() => {
-          const text = window.prompt(
-            'Choose a local example or component. Try “compare laptops”, “book a workshop” or “RadarChart”.',
-          )
-          if (!text?.trim() || !ask(text)) offerInConsole()
-        }, 0)
-        return 'Local examples'
-      },
-    })
+    console.log(
+      '%cAsk · expand and click (…) %o',
+      'color:#69dab1',
+      actionMenu(
+        [
+          {
+            key: 'request',
+            label: 'Ask for another example',
+            run() {
+              // Let DevTools finish evaluating the getter before opening a modal dialog.
+              setTimeout(() => {
+                const text = window.prompt(
+                  'Choose a local example or component. Try “compare laptops”, “book a workshop” or “RadarChart”.',
+                )
+                if (!text?.trim() || !ask(text)) offerInConsole()
+              }, 0)
+            },
+          },
+        ],
+        true,
+      ),
+    )
   }
   refresh()
   return { ask, keys, refresh, reset, offerInConsole }

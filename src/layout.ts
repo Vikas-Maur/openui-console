@@ -88,15 +88,26 @@ export function layout(
     blocks.push({ kind: 'control', id: unique, label, selected, input: !!input })
   }
   function action(id: string, label: string, plan: any, form?: string) {
-    control(id, label, async () => {
-      if (form)
-        for (const item of controls) {
-          if (item.form !== form || !item.field) continue
-          const problem = item.field.validate()
-          if (problem) throw new Error(item.id + ' · ' + problem)
-        }
-      await view.triggerAction(label, form, plan)
-    })
+    // Only a single literal assignment has an unambiguous selected state.
+    const step = plan?.steps?.length === 1 ? plan.steps[0] : undefined
+    const selected =
+      step?.type === 'set' &&
+      ['Bool', 'Str', 'Num'].includes(step.valueAST?.k) &&
+      view.store.get(step.target) === step.valueAST.v
+    control(
+      id,
+      label,
+      async () => {
+        if (form)
+          for (const item of controls) {
+            if (item.form !== form || !item.field) continue
+            const problem = item.field.validate()
+            if (problem) throw new Error(item.id + ' · ' + problem)
+          }
+        await view.triggerAction(label, form, plan)
+      },
+      selected,
+    )
   }
   function table(columns: any[], form?: string) {
     const cols = columns.map(props)

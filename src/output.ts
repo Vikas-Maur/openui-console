@@ -1,3 +1,4 @@
+import { actionMenu, wasFormatted, type ActionItem } from './formatters'
 import { svgDataUrl } from './charts'
 import type { Block, Frame, Tone } from './layout'
 
@@ -45,12 +46,12 @@ function printBlock(out: ConsoleTarget, block: Block, mode: Mode) {
     case 'chart': {
       if (mode !== 'compact' && block.svg) {
         // A single atomic background. No whitespace grid or offsets measured from the page.
-        const width = mode === 'wide' ? 480 : 384
+        const width = mode === 'wide' ? 1248 : 848
         const height = Math.round(width * 0.4)
         const url = svgDataUrl(block.svg)
         out.log(
           '%c ',
-          `padding:min(${(height - 14) / 2}px,17%) min(${(width - 8) / 2}px,44%);background:url("${url}") center / contain no-repeat;font-size:12px`,
+          `padding:min(${(height - 14) / 2}px,18%) min(${(width - 8) / 2}px,46%);background:url("${url}") center / contain no-repeat;font-size:12px`,
         )
       }
       if (mode !== 'compact') out.groupCollapsed('%cChart data', tones.muted)
@@ -59,29 +60,36 @@ function printBlock(out: ConsoleTarget, block: Block, mode: Mode) {
       break
     }
     case 'control':
-      out.log(
-        '%c%s%c %s',
-        block.selected
-          ? 'background:#50debb;color:#142827;padding:2px 5px'
-          : 'background:#312952;color:#dccfff;padding:2px 5px;border-radius:4px',
-        block.label,
-        tones.muted,
-        block.input
-          ? 'ui.fill(' + JSON.stringify(block.id) + ', …)'
-          : 'ui.click(' + JSON.stringify(block.id) + ')',
-      )
+      // Action labels belong to the live menu. Keep field values readable in history.
+      if (block.input) out.log('%c%s  %c%s', tones.muted, block.id, tones.text, block.label)
+      else
+        out.log(
+          '%c%s %s',
+          block.selected ? tones.success : tones.accent,
+          block.selected ? '✓' : '·',
+          block.label,
+        )
+      break
   }
 }
 
 /** DevTools is append-only. Compare semantic rows, never erase the host application's logs. */
-export function printer(out: ConsoleTarget) {
+export function printer(out: ConsoleTarget, interactive = false, beforeSnapshot?: () => boolean) {
   let previous: string[] = []
   let lastControls = ''
   let latest: Frame | undefined
-  return (frame: Frame, mode: Mode, activate: (id: string) => void, reset = false) => {
+  let menuVersion = 0
+  return (
+    frame: Frame,
+    mode: Mode,
+    activate: (id: string, value?: unknown) => void,
+    reset = false,
+    resize?: (mode: Mode) => void,
+  ) => {
     const duringStream = frame.streaming || latest?.streaming
     latest = frame
     if (reset) {
+      menuVersion++
       previous = []
       lastControls = ''
     }
@@ -97,26 +105,87 @@ export function printer(out: ConsoleTarget) {
       return remaining === 0
     })
     const dirty = changed.includes(true) || previous.length !== keys.length
-    if (dirty && previous.length && !duringStream && previous.some((key, i) => keys[i] !== key))
-      out.log('%c↳ Updated', tones.muted)
-    frame.blocks.forEach((b, i) => {
-      if (changed[i]) printBlock(out, b, mode)
-    })
-    previous = keys
-    const signature = JSON.stringify(frame.controls.map((c) => [c.id, c.label]))
-    if (!frame.streaming && frame.controls.length && signature !== lastControls) {
-      const actions = Object.create(null)
-      for (const { label, id } of frame.controls) {
-        Object.defineProperty(actions, id + ' · ' + label, {
-          enumerable: true,
-          get() {
-            if (latest?.controls.some((c) => c.id === id && c.label === label)) activate(id)
-            return 'ui.click(' + JSON.stringify(id) + ')'
+    let rich = false
+    let menu: object | undefined
+    const signature = JSON.stringify(frame.blocks.filter((b) => b.kind === 'control'))
+    const snapshot =
+      !frame.streaming && (dirty || reset || signature !== lastControls) && beforeSnapshot?.()
+    const zoom = interactive && frame.blocks.some((b) => b.kind === 'chart') && resize
+    if (
+      !frame.streaming &&
+      (frame.controls.length || zoom) &&
+      (signature !== lastControls || (interactive && dirty) || reset)
+    ) {
+      const version = ++menuVersion
+      const items: ActionItem[] = []
+      const selected = new Set(
+        frame.blocks.flatMap((b) => (b.kind === 'control' && b.selected ? [b.id] : [])),
+      )
+      for (const { label, id, field } of frame.controls) {
+        const invoke = (value?: unknown) => {
+          if (
+            version === menuVersion &&
+            !latest?.streaming &&
+            latest?.controls.some((c) => c.id === id && c.label === label)
+          ) {
+            lastControls = ''
+            activate(id, value)
+          }
+        }
+        const choices = interactive ? (field?.choices ?? []) : []
+        if (!choices.length || field?.slider || choices.length > 12) {
+          items.push({
+            id,
+            key: id + ' · ' + label,
+            label: field ? (field.slider ? id + '  ' + String(field.value ?? '') : 'Edit ' + id) : label,
+            selected: selected.has(id),
+            run: () => invoke(),
+          })
+        }
+        if (choices.length <= 12)
+          choices.forEach((choice, i) =>
+            items.push({
+              id,
+              key: id + ' · ' + (i + 1) + ' · ' + choice.label,
+              label: choice.label,
+              selected: choice.selected,
+              run: () => invoke(choice.value),
+            }),
+          )
+      }
+      if (zoom) {
+        const label = mode === 'standard' ? 'Enlarge chart' : 'Fit chart'
+        items.push({
+          key: label,
+          label,
+          run: () => {
+            if (version === menuVersion) zoom(mode === 'standard' ? 'wide' : 'standard')
           },
         })
       }
-      out.log('%cActions · expand and click (…) %o', tones.accent, actions)
+      const enhanced = interactive && mode !== 'compact'
+      menu = actionMenu(items, enhanced, frame, mode === 'wide')
+      if (enhanced) {
+        out.log('%cOpenUI · actions %o', tones.accent, menu)
+        rich = wasFormatted(menu)
+      }
     }
+    if (!rich) {
+      if (
+        !snapshot &&
+        dirty &&
+        previous.length &&
+        !duringStream &&
+        previous.some((key, i) => keys[i] !== key)
+      )
+        out.log('%c↳ Updated', tones.muted)
+      frame.blocks.forEach((b, i) => {
+        if (snapshot || changed[i]) printBlock(out, b, mode)
+      })
+      if (menu && (!interactive || mode === 'compact'))
+        out.log('%cActions · expand and click (…) %o', tones.accent, menu)
+    }
+    previous = keys
     lastControls = frame.streaming ? '' : signature
   }
 }
