@@ -1,0 +1,413 @@
+import { isElementNode, isReactiveAssign, type ElementNode } from '@openuidev/lang-core'
+import type { RendererView } from '@openuidev/lang-core/runtime'
+import { chart } from './charts'
+import { field, type Field } from './fields'
+
+export type Tone =
+  | 'heading'
+  | 'subheading'
+  | 'text'
+  | 'muted'
+  | 'success'
+  | 'warning'
+  | 'error'
+  | 'accent'
+  | 'code'
+  | 'tag'
+  | 'rule'
+  | 'metric'
+export type Block =
+  | { kind: 'text'; text: string; tone: Tone }
+  | { kind: 'table'; rows: Record<string, string | number>[] }
+  | { kind: 'chart'; svg: string; lines: string[] }
+  | { kind: 'control'; label: string; id: string; selected: boolean; input?: boolean }
+export interface Control {
+  id: string
+  label: string
+  run: () => void | Promise<void>
+  field?: Field
+  form?: string
+  statementId?: string
+}
+export interface Frame {
+  blocks: Block[]
+  controls: Control[]
+  streaming: boolean
+  loading: boolean
+}
+type Props = Record<string, any>
+const list = (value: unknown): any[] => (Array.isArray(value) ? value : [])
+const props = (value: any): Props => value?.props ?? value ?? {}
+const str = (v: unknown): string =>
+  v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)
+const words = (...values: unknown[]) =>
+  values
+    .filter((v) => v != null && v !== '')
+    .map(str)
+    .join('  ')
+const variant = (v: string): Tone =>
+  v === 'danger' || v === 'error' ? 'error' : v === 'success' || v === 'warning' ? v : 'accent'
+
+/** Build one display list. Both the native console and optional playground read it. */
+export function layout(
+  root: ElementNode | null,
+  view: RendererView,
+  local: Map<string, unknown>,
+  loading = false,
+): Frame {
+  const blocks: Block[] = []
+  const controls: Control[] = []
+  function line(value: unknown, tone: Tone = 'text') {
+    const text = str(value)
+    if (text) blocks.push({ kind: 'text', text, tone })
+  }
+  function control(
+    id: string,
+    label: string,
+    run: Control['run'],
+    selected = false,
+    input?: Field,
+    form?: string,
+  ) {
+    const base = id || label || 'action'
+    let unique = base
+    for (let i = 2; controls.some((c) => c.id === unique); i++) unique = base + '-' + i
+    controls.push({ id: unique, label, run, field: input, form })
+    blocks.push({ kind: 'control', id: unique, label, selected, input: !!input })
+  }
+  function action(id: string, label: string, plan: any, form?: string) {
+    control(id, label, async () => {
+      if (form)
+        for (const item of controls) {
+          if (item.form !== form || !item.field) continue
+          const problem = item.field.validate()
+          if (problem) throw new Error(item.id + ' · ' + problem)
+        }
+      await view.triggerAction(label, form, plan)
+    })
+  }
+  function table(columns: any[], form?: string) {
+    const cols = columns.map(props)
+    const rows: Record<string, string | number>[] = []
+    const length = Math.max(0, ...cols.map((c) => list(c.data).length))
+    for (let i = 0; i < length; i++) {
+      const row: Record<string, string | number> = Object.create(null)
+      for (const col of cols) {
+        const cell = col.data?.[i]
+        let label = str(col.label) || 'Column'
+        while (Object.hasOwn(row, label)) label += ' '
+        if (isElementNode(cell)) {
+          const p = props(cell)
+          row[label] = str(p.text ?? p.label ?? p.value ?? p.title ?? p.name ?? cell.typeName)
+          if (cell.typeName === 'Button' || cell.typeName === 'IconButton') visit(cell, form)
+        } else row[label] = typeof cell === 'number' ? cell : str(cell)
+      }
+      rows.push(row)
+    }
+    if (rows.length) blocks.push({ kind: 'table', rows })
+    else if (!view.isStreaming) line('No rows', 'muted')
+  }
+  function editable(p: Props) {
+    const name = str(p.name) || 'table',
+      key = 'draft:' + name
+    const data = list(local.get(key) ?? view.getFieldValue(name, name) ?? p.data)
+    const cols = list(p.columns)
+    table(cols.map((c, i) => ({ label: c.header || c.key, data: data.map((r) => r?.values?.[i]) })))
+    for (const [i, row] of data.entries())
+      for (const [j, col] of cols.entries()) {
+        const id = [name, row.id ?? i, col.key ?? j].join('.')
+        const value = row.values?.[j]
+        const edit: Field = {
+          name: id,
+          value,
+          display: words(id, value),
+          validate: () => undefined,
+          set(next) {
+            if (col.type === 'number' && !Number.isFinite(Number(next)))
+              throw new Error('Enter a number')
+            if (col.type === 'select' && !list(col.options).some((o) => o.value === next))
+              throw new Error('Choose a listed value')
+            const copy = structuredClone(data)
+            copy[i].values[j] = col.type === 'number' ? Number(next) : str(next)
+            local.set(key, copy)
+          },
+        }
+        inputControl(edit)
+      }
+    control(name + '.save', 'Save changes', async () => {
+      view.setFieldValue(name, 'EditableTable', name, data)
+      local.delete(key)
+      await view.triggerAction('Save changes', name)
+    })
+    control(name + '.reset', 'Discard changes', () => {
+      local.delete(key)
+    })
+  }
+  function inputControl(input: Field, form?: string) {
+    control(
+      input.name,
+      input.display,
+      () => {
+        if (input.activate) return input.activate()
+        const next = globalThis.prompt?.(words(input.name, input.options?.join(' / ')))
+        if (next != null) input.set(next)
+      },
+      false,
+      input,
+      form,
+    )
+  }
+  function visit(value: unknown, form?: string) {
+    if (Array.isArray(value)) {
+      value.forEach((v) => visit(v, form))
+      return
+    }
+    if (!isElementNode(value)) {
+      if (typeof value === 'string' || typeof value === 'number') line(value)
+      return
+    }
+    const node = value
+    const p: Props = node.props,
+      type = node.typeName,
+      id = node.statementId ?? node.componentId ?? type
+    const children = (v: unknown) => visit(v, form)
+    const bound = (v: unknown) => (isReactiveAssign(v) ? view.store.get(v.target) : v)
+    const input = field(node, view, form)
+    if (input) {
+      inputControl(input, form)
+      controls.at(-1)!.statementId = node.statementId
+      return
+    }
+    if (type.endsWith('Chart')) {
+      const picture = chart(type, p)
+      if (picture) blocks.push({ kind: 'chart', ...picture })
+      return
+    }
+    switch (type) {
+      case 'Stack':
+      case 'Card':
+        line(p.title, 'heading')
+        children(p.children)
+        break
+      case 'Metric':
+        line(words(p.label, p.value), 'metric')
+        break
+      case 'CardHeader':
+      case 'InlineHeader':
+        line(p.title ?? p.heading, type === 'CardHeader' ? 'heading' : 'subheading')
+        line(p.subtitle ?? p.description, 'muted')
+        break
+      case 'TextContent':
+        line(p.text, p.size?.includes('large') ? 'metric' : p.size === 'small' ? 'muted' : 'text')
+        break
+      case 'Text':
+      case 'BoldText':
+        line(words(p.value ?? p.text, p.subtext), type === 'BoldText' ? 'subheading' : 'text')
+        break
+      case 'Label':
+        line(p.text, 'subheading')
+        break
+      case 'MarkDownRenderer':
+        for (const s of str(p.textMarkdown).split('\n'))
+          line(
+            s.replace(/^#+\s+/, '').replace(/\*\*(.*?)\*\*/g, '$1'),
+            s.startsWith('#') ? 'subheading' : 'text',
+          )
+        break
+      case 'CodeBlock':
+        line(p.language, 'muted')
+        line(p.codeString, 'code')
+        break
+      case 'Callout':
+      case 'TextCallout':
+        if (bound(p.visible) !== false) line(words(p.title, p.description), variant(p.variant))
+        break
+      case 'TagBlock':
+        line(list(p.tags).map(str).join('  ·  '), 'tag')
+        break
+      case 'Tag':
+        line(words(props(p.icon).name, p.text), p.variant ? variant(p.variant) : 'tag')
+        break
+      case 'Separator':
+        line('────────────', 'rule')
+        break
+      case 'Icon':
+        line(p.name, 'accent')
+        break
+      case 'IconText':
+        line(words(props(p.icon).name, p.title, p.subtitle))
+        break
+      case 'ImageText':
+      case 'ImageTextLarge':
+      case 'Image':
+      case 'ImageBlock':
+        line(words(p.title ?? p.alt ?? 'Image', p.subtitle, p.src), 'accent')
+        break
+      case 'ImageGallery':
+        for (const img of list(p.images)) line(words(img.alt, img.src, img.details), 'accent')
+        break
+      case 'Table':
+        table(list(p.columns), form)
+        break
+      case 'EditableTable':
+        editable(p)
+        break
+      case 'Form':
+        visit(p.children ?? [p.fields, p.buttons], str(p.name))
+        break
+      case 'FormControl':
+        line(p.label, 'subheading')
+        children(p.input)
+        line(p.hint, 'muted')
+        break
+      case 'Buttons':
+        children(p.buttons)
+        break
+      case 'Button':
+      case 'IconButton':
+        action(id, str(p.label ?? p.name ?? props(p.icon).name), p.action, form)
+        break
+      case 'Tabs': {
+        const items = list(p.items).filter(isElementNode)
+        const tab = items.find((i) => props(i).value === local.get(id)) ?? items[0]
+        items.forEach((i) => {
+          const t = props(i)
+          control(
+            str(t.value),
+            str(t.trigger),
+            () => {
+              local.set(id, t.value)
+            },
+            i === tab,
+          )
+        })
+        children(tab)
+        break
+      }
+      case 'Accordion':
+        for (const item of list(p.items).filter(isElementNode)) {
+          const t = props(item),
+            key = id + ':' + t.value,
+            open = !!local.get(key)
+          control(
+            str(t.value),
+            words(open ? '▾' : '▸', t.trigger),
+            () => {
+              local.set(key, !open)
+            },
+            open,
+          )
+          if (open) children(item)
+        }
+        break
+      case 'TabItem':
+      case 'AccordionItem':
+        children(p.content)
+        break
+      case 'Carousel': {
+        const items = list(p.children),
+          n = items.length
+        if (!n) break
+        const i = Number(local.get(id) ?? 0) % n
+        line(i + 1 + ' / ' + n, 'muted')
+        children(items[i])
+        if (n > 1)
+          for (const delta of [-1, 1])
+            control(id + (delta < 0 ? '.prev' : '.next'), delta < 0 ? '← Previous' : 'Next →', () => {
+              local.set(id, (i + delta + n) % n)
+            })
+        break
+      }
+      case 'Modal':
+        if (bound(p.open) && !local.get(id)) {
+          line(p.title, 'heading')
+          children(p.children)
+          control(id + '.close', 'Close', () => {
+            if (isReactiveAssign(p.open)) view.store.set(p.open.target, false)
+            else local.set(id, true)
+          })
+        }
+        break
+      case 'Steps':
+      case 'ListBlock':
+        list(p.items).forEach((item, i) => {
+          const t = props(item)
+          line(words(i + 1 + '.', t.title), 'subheading')
+          line(words(t.subtitle ?? t.details, t.image?.src), 'muted')
+          if (t.action || t.actionLabel) action(id + '.' + i, t.actionLabel || t.title, t.action, form)
+        })
+        break
+      case 'StepsItem':
+      case 'ListItem':
+        line(words(p.title, p.details ?? p.subtitle))
+        if (p.action) action(id, p.actionLabel || p.title, p.action, form)
+        break
+      case 'EntityList':
+        for (const row of [p.header, ...list(p.rows), p.footer])
+          if (row)
+            line(
+              words(row.left, '·', row.right),
+              row === p.header || row === p.footer ? 'subheading' : 'text',
+            )
+        break
+      case 'MetricIndicatorInline':
+      case 'MetricIndicatorWithStrikethrough':
+        line(
+          words(
+            p.value,
+            p.subtext,
+            p.previousValue ? 'was ' + p.previousValue : '',
+            p.trend ? (p.trend.direction === 'down' ? '↓ ' : '↑ ') + p.trend.value : '',
+          ),
+          'metric',
+        )
+        break
+      case 'SnippetCardBlock':
+      case 'OverviewCardBlock':
+      case 'ContextCardBlock':
+      case 'CompositeCardBlock':
+      case 'VisualCardBlock':
+        list(p.items).forEach((item, i) => {
+          children(item)
+          if (p.action) action(id + '.' + i, 'Choose ' + (props(item).id ?? i + 1), p.action, form)
+        })
+        break
+      case 'SnippetCardItem':
+        children([p.lhs, p.rhs])
+        break
+      case 'OverviewCardItem':
+        children([p.top, p.bottom])
+        break
+      case 'ContextCardItem':
+      case 'VisualCardItem':
+        children([p.title, p.body, p.tag])
+        line(words(p.bgImageAlt, p.bgImageSrc), 'muted')
+        break
+      case 'CompositeCardItem':
+        children([p.header, p.body, p.footer?.price, p.footer?.button])
+        break
+      case 'Col':
+        line(p.label, 'subheading')
+        children(p.data)
+        break
+      case 'Series':
+      case 'Slice':
+      case 'Point':
+      case 'ScatterSeries':
+        line(words(p.category ?? p.name, p.values ?? p.value ?? p.points ?? [p.x, p.y]))
+        break
+      case 'CheckBoxItem':
+      case 'RadioItem':
+      case 'SelectItem':
+      case 'ChipItem':
+      case 'OptionCard':
+      case 'SwitchItem':
+        line(words(p.label ?? p.title, p.description ?? p.subtitle))
+        break
+      default:
+        line('Unsupported component ' + type, 'warning')
+    }
+  }
+  visit(root)
+  return { blocks, controls, streaming: view.isStreaming, loading }
+}

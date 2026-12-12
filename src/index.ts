@@ -1,0 +1,211 @@
+import { mergeStatements, type Library, type OpenUIError } from '@openuidev/lang-core'
+import {
+  createRendererRuntime,
+  type RendererCallbacks,
+  type RendererView,
+  type ToolProviderInput,
+} from '@openuidev/lang-core/runtime'
+import { layout, type Frame } from './layout'
+import { library } from './library'
+import { printer, type ConsoleTarget, type Mode } from './output'
+export { catalog, library } from './library'
+export type { Frame, Block, Control } from './layout'
+export type { Mode, ConsoleTarget } from './output'
+
+export interface Options extends RendererCallbacks {
+  console?: ConsoleTarget
+  library?: Library
+  tools?: ToolProviderInput
+  initialState?: Record<string, unknown>
+  mode?: Mode
+  onFrame?: (frame: Frame) => void
+}
+
+export function createConsoleUI(options: Options = {}) {
+  const out = options.console ?? console
+  const print = printer(out)
+  const local = new Map<string, unknown>()
+  let mode = options.mode ?? 'standard'
+  let source = '',
+    streaming = false,
+    revision = 0
+  let frame: Frame = { blocks: [], controls: [], streaming, loading: false }
+  let errors: OpenUIError[] = []
+  let view: RendererView | undefined
+  let dispose = () => {}
+  let runtime = makeRuntime()
+  function makeRuntime() {
+    const rt = createRendererRuntime({
+      library: options.library ?? library,
+      initialState: () => options.initialState,
+      toolProvider: () => options.tools,
+      callbacks: () => ({
+        ...options,
+        onAction: (event) => {
+          if (options.onAction) options.onAction(event)
+          else
+            out.log('%c%s %o', 'color:#32b697', event.humanFriendlyMessage || event.type, event.params)
+        },
+        onError: (items) => {
+          errors = items
+          if (options.onError) options.onError(items)
+          else for (const error of items) out.warn('%s', error.message)
+        },
+      }),
+    })
+    let queued = false
+    const off = rt.subscribe(() => {
+      if (!queued) {
+        queued = true
+        queueMicrotask(() => {
+          queued = false
+          if (rt === runtime && view) paint()
+        })
+      }
+    })
+    dispose = () => {
+      off()
+      rt.unmount()
+    }
+    return rt
+  }
+  function paint(reset = false) {
+    let result = runtime.render(source, streaming)
+    // Mount/commit seeds $state and query defaults. Read again before logging:
+    // unlike a DOM renderer we cannot take an incorrect first value back.
+    runtime.mount()
+    runtime.commit()
+    result = runtime.render(source, streaming)
+    runtime.commit()
+    view = result.view
+    frame = layout(result.tree.root, view, local, result.tree.isQueryLoading)
+    const generation = revision
+    print(
+      frame,
+      mode,
+      (id) => {
+        if (generation === revision) void click(id).catch((e) => out.warn('%s', String(e)))
+      },
+      reset,
+    )
+    options.onFrame?.(frame)
+  }
+  function clear() {
+    revision++
+    dispose()
+    source = ''
+    streaming = false
+    errors = []
+    view = undefined
+    local.clear()
+    frame = { blocks: [], controls: [], streaming, loading: false }
+  }
+  function start() {
+    clear()
+    runtime = makeRuntime()
+  }
+  function render(program: string) {
+    start()
+    source = program
+    paint(true)
+  }
+  function patch(program: string) {
+    if (streaming) throw new Error('Finish the current stream before editing')
+    source = mergeStatements(source, program)
+    paint()
+  }
+  async function stream(chunks: AsyncIterable<string> | Iterable<string>) {
+    start()
+    const generation = revision
+    streaming = true
+    let buffer = '',
+      boundary = 0,
+      first = true
+    try {
+      for await (const chunk of chunks) {
+        if (generation !== revision) return
+        buffer += chunk
+        // Commit complete lines only. The parser still resolves forward references.
+        const end = buffer.lastIndexOf('\n') + 1
+        if (end > boundary) {
+          source = buffer.slice(0, end)
+          boundary = end
+          paint(first)
+          first = false
+        }
+      }
+    } finally {
+      if (generation === revision) {
+        source = buffer
+        streaming = false
+        paint(first)
+      }
+    }
+  }
+  function find(id: string | number) {
+    if (frame.streaming) throw new Error('Controls are locked while streaming')
+    const item =
+      typeof id === 'number'
+        ? frame.controls[id - 1]
+        : (frame.controls.find((c) => c.id === id) ?? frame.controls.find((c) => c.label === id))
+    if (!item) throw new Error('Unknown control ' + id + '. Call ui.help() for available controls.')
+    return item
+  }
+  async function click(id: string | number) {
+    const generation = revision
+    await find(id).run()
+    if (generation === revision) paint()
+  }
+  function fill(name: string, value: unknown) {
+    const input = find(name).field
+    if (!input) throw new Error(name + ' is not a field')
+    input.set(value)
+    paint()
+  }
+  function help() {
+    out.log('%cOpenUI Console', 'color:#a78bfa;font-weight:bold;font-size:15px')
+    out.log('ui.render(source)    ui.stream(chunks)    ui.patch(changes)    ui.replay()')
+    out.log('ui.click(id)    ui.fill(name, value)    ui.mode("compact" | "standard" | "wide")')
+    if (frame.controls.length)
+      out.table(
+        frame.controls.map(({ id, label, field }, i) => ({
+          number: i + 1,
+          id,
+          label,
+          method: field ? 'fill' : 'click',
+        })),
+      )
+  }
+  return {
+    render,
+    stream,
+    patch,
+    click,
+    fill,
+    help,
+    get frame() {
+      return frame
+    },
+    get source() {
+      return source
+    },
+    get errors() {
+      return errors
+    },
+    get state() {
+      return view?.store.getSnapshot() ?? {}
+    },
+    mode(next: Mode) {
+      if (!['compact', 'standard', 'wide'].includes(next)) throw new Error('Unknown display mode')
+      mode = next
+      if (view) paint(true)
+    },
+    replay() {
+      if (view) paint(true)
+    },
+    retry() {
+      runtime.retry()
+    },
+    destroy: clear,
+  }
+}
