@@ -10,6 +10,7 @@ export interface ScreenItem {
 export interface Screen {
   frame: Frame
   active: boolean
+  transcript: boolean
   prompt: string
   input: string
   cursor: number
@@ -78,6 +79,9 @@ type Row = { height: number; svg: string; focus?: number; chart?: boolean }
 const width = 512,
   pad = 20,
   inner = width - 2 * pad
+export const paletteStart = (focus: number, count: number) =>
+  Math.min(Math.max(0, focus - 3), Math.max(0, count - 8))
+
 function rows(s: Screen) {
   const rows: Row[] = []
   const add = (height: number, svg: string, focus?: number) => rows.push({ height, svg, focus })
@@ -108,7 +112,7 @@ function rows(s: Screen) {
           fg = on ? ink : white
         add(
           76,
-          rect(0, 0, inner, 66, on ? white : '#1a1a1a', 9, edge) +
+          (s.transcript && !on ? '' : rect(0, 0, inner, 66, on ? white : '#1a1a1a', 9, edge)) +
             `<g transform="translate(18 17)">${glyph(item.glyph, fg)}</g>` +
             text(76, 39, clip(item.label, 31), 18, fg, 550) +
             text(inner - 20, 39, String(i + 1), 15, on ? ink : muted, 400, mono, 'end'),
@@ -122,7 +126,8 @@ function rows(s: Screen) {
           const x = j * 241,
             on = s.focus === i + j,
             fg = on ? ink : white
-          pair += rect(x, 0, 231, 87, on ? white : '#1a1a1a', 10, on ? white : edge)
+          if (!s.transcript || on)
+            pair += rect(x, 0, 231, 87, on ? white : '#1a1a1a', 10, on ? white : edge)
           pair += `<g transform="translate(${x + 15} 12)">${glyph(item.glyph, fg)}</g>`
           pair += text(x + 15, 69, clip(item.label, 21), 16, fg, 550)
           pair += text(x + 214, 26, '0' + (i + j + 1), 12, on ? '#555' : '#898989', 500, mono, 'end')
@@ -130,7 +135,7 @@ function rows(s: Screen) {
         add(97, pair, s.focus === i || s.focus === i + 1 ? s.focus : undefined)
       }
     } else {
-      const start = Math.min(Math.max(0, s.focus - 3), Math.max(0, s.items.length - 8))
+      const start = paletteStart(s.focus, s.items.length)
       for (const [i, item] of s.items.slice(start, start + 8).entries()) {
         const on = start + i === s.focus
         add(
@@ -230,7 +235,9 @@ function rows(s: Screen) {
         const row = rows.at(-1)!
         if (on) row.focus = i
         row.svg +=
-          rect(actionWidth, 6, w, 37, bg, 8, on ? white : block.selected ? '#999' : edge) +
+          (s.transcript && !on
+            ? ''
+            : rect(actionWidth, 6, w, 37, bg, 8, on ? white : block.selected ? '#999' : edge)) +
           text(actionWidth + w / 2, 30, label, 15, fg, 550, 'system-ui', 'middle')
         actionWidth += w + 9
       }
@@ -282,7 +289,7 @@ export function screen(s: Screen) {
     ? 'Streaming…'
     : s.frame.loading
       ? 'Working…'
-      : s.active
+      : s.active && !s.transcript
         ? 'Keyboard on'
         : 'DevTools'
   let svg = rect(20, 17, 29, 26, white, 6) + path('M26 24L32 30L26 36M35 35H42', ink, 2.3)
@@ -330,31 +337,45 @@ export function screen(s: Screen) {
       y += 22
     }
   }
-  y = s.landscape ? Math.max(y + 8, 164) : y + 14
-  svg +=
-    rect(pad, y, inner, 59, '#1c1c1c', 10, s.active ? '#a6a6a6' : '#505050') +
-    path(`M36 ${y + 24}l6 6-6 6`, white)
-  const placeholder = s.active
-    ? s.editing
-      ? 'Enter ' + s.editing
-      : 'Ask for a UI or type / to browse'
-    : 'Click the page to enable typing'
-  const start = Math.max(0, s.cursor - 38)
-  svg += text(
-    56,
-    y + 35,
-    s.input ? s.input.slice(start, start + 39) : placeholder,
-    16,
-    s.input ? white : muted,
-    400,
-    mono,
-  )
-  if (s.active) svg += rect(55 + (s.cursor - start) * 9.63, y + 19, 1.6, 21, white)
-  svg += rect(444, y + 12, 35, 35, white, 8) + path(`M461 ${y + 38}v-17m-7 7 7-7 7 7`, ink)
-  y += 84
-  const hint = keyboardHint(s)
-  svg += text(pad, y, hint, 14, muted, 400, mono)
-  y += 21
+  if (s.transcript) {
+    y = s.landscape ? Math.max(230, y + 20) : y + 30
+    svg += text(
+      pad,
+      y,
+      s.editing ? 'Enter to save · Esc to cancel' : 'Click the page to type · ↑ ↓ move · Enter select',
+      14,
+      muted,
+      400,
+      mono,
+    )
+    y += 22
+  } else {
+    y = s.landscape ? Math.max(y + 8, 164) : y + 14
+    svg +=
+      rect(pad, y, inner, 59, '#1c1c1c', 10, s.active ? '#a6a6a6' : '#505050') +
+      path(`M36 ${y + 24}l6 6-6 6`, white)
+    const placeholder = s.active
+      ? s.editing
+        ? 'Enter ' + s.editing
+        : 'Ask for a UI or type / to browse'
+      : 'Click the page to enable typing'
+    const start = Math.max(0, s.cursor - 38)
+    svg += text(
+      56,
+      y + 35,
+      s.input ? s.input.slice(start, start + 39) : placeholder,
+      16,
+      s.input ? white : muted,
+      400,
+      mono,
+    )
+    if (s.active) svg += rect(55 + (s.cursor - start) * 9.63, y + 19, 1.6, 21, white)
+    svg += rect(444, y + 12, 35, 35, white, 8) + path(`M461 ${y + 38}v-17m-7 7 7-7 7 7`, ink)
+    y += 84
+    const hint = keyboardHint(s)
+    svg += text(pad, y, hint, 14, muted, 400, mono)
+    y += 21
+  }
   const totalWidth = s.landscape ? width * 3 : width
   return {
     width: totalWidth,

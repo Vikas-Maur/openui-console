@@ -1,6 +1,6 @@
 import { actionMenu, wasFormatted, type ActionItem } from './formatters'
 import { svgDataUrl } from './charts'
-import type { Block, Frame, Tone } from './layout'
+import type { Block, Control, Frame, Tone } from './layout'
 
 export type ConsoleTarget = Pick<Console, 'log' | 'table' | 'groupCollapsed' | 'groupEnd' | 'warn'>
 export type Mode = 'compact' | 'standard' | 'wide'
@@ -75,6 +75,42 @@ function printBlock(out: ConsoleTarget, block: Block, mode: Mode) {
   }
 }
 
+export function controlActions(
+  frame: Frame,
+  interactive: boolean,
+  activate: (control: Control, value?: unknown) => void,
+) {
+  const items: ActionItem[] = []
+  const selected = new Set(
+    frame.blocks.flatMap((b) => (b.kind === 'control' && b.selected ? [b.id] : [])),
+  )
+  for (const control of frame.controls) {
+    const { label, id, field } = control
+    const invoke = (value?: unknown) => activate(control, value)
+    const choices = interactive ? (field?.choices ?? []) : []
+    if (!choices.length || field?.slider || choices.length > 12) {
+      items.push({
+        id,
+        key: interactive ? (field ? 'Edit ' + id : label) : id + ' · ' + label,
+        label: field ? (field.slider ? id + '  ' + String(field.value ?? '') : 'Edit ' + id) : label,
+        selected: selected.has(id),
+        run: () => invoke(),
+      })
+    }
+    if (choices.length <= 12)
+      choices.forEach((choice) =>
+        items.push({
+          id,
+          key: id + ' · ' + choice.label,
+          label: choice.label,
+          selected: choice.selected,
+          run: () => invoke(choice.value),
+        }),
+      )
+  }
+  return items
+}
+
 /** DevTools is append-only. Compare semantic rows, never erase the host application's logs. */
 export function printer(
   out: ConsoleTarget,
@@ -125,42 +161,16 @@ export function printer(
       (signature !== lastControls || (previousRich && dirty) || snapshot || reset)
     ) {
       const version = ++menuVersion
-      const items: ActionItem[] = []
-      const selected = new Set(
-        frame.blocks.flatMap((b) => (b.kind === 'control' && b.selected ? [b.id] : [])),
-      )
-      for (const { label, id, field } of frame.controls) {
-        const invoke = (value?: unknown) => {
-          if (
-            version === menuVersion &&
-            !latest?.streaming &&
-            latest?.controls.some((c) => c.id === id && c.label === label)
-          ) {
-            lastControls = ''
-            activate(id, value)
-          }
+      const items = controlActions(frame, !!interactive, ({ id, label }, value) => {
+        if (
+          version === menuVersion &&
+          !latest?.streaming &&
+          latest?.controls.some((c) => c.id === id && c.label === label)
+        ) {
+          lastControls = ''
+          activate(id, value)
         }
-        const choices = interactive ? (field?.choices ?? []) : []
-        if (!choices.length || field?.slider || choices.length > 12) {
-          items.push({
-            id,
-            key: interactive ? (field ? 'Edit ' + id : label) : id + ' · ' + label,
-            label: field ? (field.slider ? id + '  ' + String(field.value ?? '') : 'Edit ' + id) : label,
-            selected: selected.has(id),
-            run: () => invoke(),
-          })
-        }
-        if (choices.length <= 12)
-          choices.forEach((choice) =>
-            items.push({
-              id,
-              key: id + ' · ' + choice.label,
-              label: choice.label,
-              selected: choice.selected,
-              run: () => invoke(choice.value),
-            }),
-          )
-      }
+      })
       if (zoom) {
         const label = mode === 'standard' ? 'Enlarge chart' : 'Fit chart'
         items.push({

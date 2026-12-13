@@ -20,7 +20,7 @@ async function* chunks(source: string, signal?: AbortSignal) {
   }
 }
 const ui = createConsoleChat({
-  clear: () => console.clear(),
+  interactive: true,
   // Chrome does not publish the console's dimensions. A large height gap
   // without a corresponding width gap usually indicates a bottom dock.
   viewport() {
@@ -81,7 +81,3 @@ window.addEventListener('resize', () => {
   resizeTimer = window.setTimeout(() => ui.resize(), 160)
 })
 ui.menu()
-console.log(
-  '%s',
-  'Live mode clears the Console. Keep Preserve log off. For plain text, use ui.mode("compact").',
-)

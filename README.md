@@ -2,7 +2,7 @@
 
 # OpenUI Console
 
-A browser DevTools renderer for [OpenUI Lang](https://www.openui.com/). Type a request, watch a table and chart stream into Chrome's Console, then change the filter or ask for a different chart. The page hosts the JavaScript. The entire interface, including the caret, renders in the Console.
+A browser DevTools renderer for [OpenUI Lang](https://www.openui.com/). Ask for a table and chart in Chrome's Console, then click a filter or ask for a different chart. The page hosts the JavaScript. The output and controls stay in DevTools.
 
 [Watch the 52-second demo](assets/openui-console.mp4) · [Walkthrough](docs/learn.md) · [Conformance](conformance/README.md)
 
@@ -19,7 +19,11 @@ npm ci
 npm run dev
 ```
 
-Open the local URL in Chrome. Press **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS. There are two ways to use the Console.
+Open the local URL in Chrome. Press **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS. The demo keeps your Console history.
+
+**Use the mouse.** Expand the **Actions** object below the latest result. Click `(…)` beside **Laptop comparison**, then do the same beside **16 GB or more** in the new Actions row. **Ask…** opens a prompt for a new request.
+
+For buttons you can click directly in Chrome, press **F1** in DevTools, go to **Preferences → Console**, check **Enable custom formatters** and reload the page. Use the newest Actions row after each change. Older rows are inactive.
 
 **Keep focus in DevTools.** Enter these expressions one at a time at Chrome's JavaScript prompt. Each prints a complete screen and preserves the log.
 
@@ -29,9 +33,9 @@ ask`16 GB or more`
 ask`make it a line chart`
 ```
 
-**Use the live keyboard.** Leave **Preserve log** off and click the launch page inside the dotted border once. The page now receives keystrokes, while the prompt and results stay in DevTools. Live mode calls `console.clear()` before each redraw, so use it in a dedicated tab. Switching focus away pauses keyboard input. Click the page again to resume.
+**Use the keyboard.** Click inside the dotted border to start typing. A short line shows your draft when you pause. Switching focus away pauses keyboard input. Click the page again to resume.
 
-1. Type **compare laptops** and press Enter. Watch the heading, table, chart and controls arrive as the OpenUI program streams.
+1. Type **compare laptops** and press Enter. The demo keeps the previous result visible while the program streams, then prints the completed table and chart together.
 2. Press Down twice and Enter. Both the chart and the table now show only models with 16 GB or more.
 3. Type **make it a line chart** and press Enter. The filter stays applied.
 4. Type **/chart** to search the catalog, or **/history** to revisit a program. Select with Up or Down and press Enter.
@@ -75,7 +79,7 @@ The following example runs in a browser ES module. It uses the same chat rendere
 import { createConsoleChat } from 'openui-console'
 
 const chat = createConsoleChat({
-  clear: () => console.clear(),
+  interactive: true,
   templates: [{ label: 'Counter', prompt: 'Counter' }],
   respond: () => ({
     source: `root = Card([title, Buttons([next])])
@@ -132,7 +136,7 @@ The endpoint is an integration example. Escape aborts the supplied signal. The d
 ### Boundaries
 
 - Chrome accepts the renderer's SVG as a styled Console background. Other browsers may suppress it. Run `ui.mode("compact")` at the native prompt for plain text. The keyboard path uses ordinary key events and paste. For input methods that require composition, paste the finished text.
-- DevTools owns mouse events and keyboard focus. The pictured buttons respond to the keyboard. The demo estimates dock orientation from the window size. Narrow panes may shrink text. Widen the Console or switch to plain text.
+- DevTools owns mouse events and keyboard focus. The SVG is a snapshot. Use the Actions row below it for clicks. The demo estimates dock orientation from the window size. Narrow panes may shrink text. Widen the Console or switch to plain text.
 - Tabs and accordions expose selected content. Modals appear inline. Markdown supports basic headings and emphasis. Remote images appear as descriptions and URLs to avoid automatic network requests. Long labels may be shortened. Inspect `ui.frame` and `ui.source` for full values.
 - Tool calls use the functions you supply. Treat generated programs as untrusted. Restrict tool permissions. Handle events such as `open_url` in your own `onAction` callback. No generated JavaScript runs.
 

@@ -196,3 +196,115 @@ it('disposes an outstanding request before a late reply can draw', async () => {
   expect(ui.source).toBe('')
   expect(log).not.toHaveBeenCalled()
 })
+
+function transcript() {
+  const log = vi.fn()
+  const ui = createConsoleChat({
+    console: { log, table: vi.fn(), warn: vi.fn(), groupCollapsed: vi.fn(), groupEnd: vi.fn() },
+    respond: replyFor,
+    interactive: true,
+    templates: templateNames.map((name) => ({
+      label: templates[name].title,
+      prompt: templates[name].prompt,
+    })),
+  })
+  const latest = () => log.mock.calls.findLast(([format]) => format.includes('%o'))![2]
+  const screens = () => log.mock.calls.filter(([format]) => format === '%c ')
+  return { ui, log, latest, screens }
+}
+
+it('keeps the latest menu live across blur and ignores stale or disposed actions', async () => {
+  vi.useFakeTimers()
+  try {
+    const { ui, latest } = transcript()
+    ui.menu()
+    const templates = latest()
+    void templates['Laptop comparison']
+    await vi.runAllTimersAsync()
+    expect(ui.state.$pro).toBe(false)
+    ui.start()
+    const filters = latest()
+    ui.pause()
+    void filters['16 GB or more']
+    await vi.runAllTimersAsync()
+    expect(ui.state.$pro).toBe(true)
+    void filters['All models']
+    void templates['Site traffic']
+    await vi.runAllTimersAsync()
+    expect(ui.state.$pro).toBe(true)
+    void latest()['All models']
+    ui.destroy()
+    await vi.runAllTimersAsync()
+    expect(ui.source).toBe('')
+    expect(ui.errors).toEqual([])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('runs form actions through the native menu, including validation, choices and slider steps', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('prompt', () => 'reader@example.org')
+  try {
+    const { ui, latest, screens } = transcript()
+    await ui.ask('book a workshop')
+    async function press(label: string) {
+      const menu = latest()
+      void menu[label]
+      await vi.runAllTimersAsync()
+      // Comparing the objects deeply would invoke their getters.
+      expect(latest() !== menu).toBe(true)
+    }
+    await press('Confirm booking')
+    const svg = Buffer.from(
+      screens()
+        .at(-1)![1]
+        .match(/base64,([\w+/=]+)/)[1],
+      'base64',
+    ).toString()
+    expect(svg).toMatch(/required/)
+    await press('Edit email')
+    await press('topic · Tool calls')
+    await press('seats · + 1')
+    await press('Confirm booking')
+    expect(ui.state.$sent).toBe(true)
+    expect(ui.frame.controls.slice(0, 3).map((c) => c.field?.value)).toEqual([
+      'reader@example.org',
+      'tools',
+      [2],
+    ])
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})
+
+it('coalesces keyboard drafts, masks passwords and cancels pending output when paused', async () => {
+  vi.useFakeTimers()
+  try {
+    const { ui, log, screens } = transcript()
+    ui.start()
+    for (const c of 'compare laptops') await ui.key(c)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(log).toHaveBeenCalledTimes(2)
+    expect(log.mock.lastCall![1]).toContain('compare laptops')
+    expect(screens()).toHaveLength(0)
+    await ui.key('Enter')
+    await ui.key('ArrowDown')
+    await ui.key('ArrowDown')
+    expect(screens()).toHaveLength(1)
+    await ui.ask('root = Input("sample","Test","password")')
+    await ui.key('ArrowDown')
+    await ui.key('Enter')
+    ui.insert('secret')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(log.mock.lastCall![1]).toContain('••••••')
+    ui.insert('more')
+    ui.pause()
+    const count = log.mock.calls.length
+    await vi.runAllTimersAsync()
+    expect(log).toHaveBeenCalledTimes(count)
+  } finally {
+    vi.useRealTimers()
+  }
+})

@@ -12,7 +12,12 @@ try {
   page.on('request', (r) => {
     if (/^https?:/.test(r.url())) requests.push(r.url())
   })
-  page.on('console', (m) => logs.push([m.type(), m.text()]))
+  let actions
+  page.on('console', (m) => {
+    logs.push([m.type(), m.text()])
+    if (m.text().includes('Actions %o')) actions = m.args().at(-1)
+  })
+  const screens = () => logs.filter(([, line]) => line.includes('data:image/svg+xml;base64,')).length
   page.on('dialog', (d) => {
     errors.push('Unexpected browser prompt')
     void d.dismiss()
@@ -62,7 +67,15 @@ try {
       ),
     )
   }
+  await page.setViewportSize({ width: 1440, height: 940 })
   assert.match(screen(), /What would you like to see/)
+  // Default Chrome exposes a getter beside each action in the expanded log.
+  assert(actions, 'Missing native action menu')
+  await actions.evaluate((menu) => menu['Laptop comparison'])
+  await ready('ram')
+  await actions.evaluate((menu) => menu['16 GB or more'])
+  await page.waitForFunction(() => window.ui.state.$pro)
+  assert.doesNotMatch(screen(), /Lite 13/)
   await page.evaluate(() => window.ask`traffic`)
   await ready('monthly')
   assert.match(screen(), /Direct/)
@@ -71,15 +84,35 @@ try {
   assert.equal(await page.evaluate(() => window.ui.state.$range), '30d')
   assert.match(screen(), /25430/)
   assert.equal(logs.filter(([type]) => type === 'clear').length, 0)
-  await page.setViewportSize({ width: 1440, height: 940 })
+  // Exercise Chrome's formatter protocol the way DevTools opens a disclosure.
+  const inspector = await page.context().newCDPSession(page)
+  await inspector.send('Runtime.enable')
+  await inspector.send('Runtime.setCustomObjectFormatterEnabled', { enabled: true })
+  let buttons
+  inspector.on('Runtime.consoleAPICalled', ({ args }) => {
+    const preview = args.at(-1)?.customPreview
+    if (preview) buttons = JSON.parse(preview.header).slice(2).filter(Array.isArray)
+  })
+  await page.evaluate(() => window.ui.replay())
+  const weekly = buttons?.find(([, item]) => JSON.parse(item.customPreview.header)[2] === '7 days')
+  assert(weekly, 'Missing formatted 7 days button')
+  await inspector.send('Runtime.callFunctionOn', {
+    objectId: weekly[1].customPreview.bodyGetterId,
+    functionDeclaration: 'function () { return this() }',
+  })
+  await page.waitForFunction(() => window.ui.state.$range === '7d')
+  await inspector.detach()
   await page.locator('main').click()
   await page.waitForFunction(() => window.ui.isActive())
+  const before = screens()
   await send('compare laptops')
   await page.waitForFunction(() => window.ui.frame.streaming)
   await ready('ram')
+  assert.equal(screens(), before + 1)
   assert.match(screen(), /Lite 13/)
   await key('ArrowDown')
   await key('ArrowDown')
+  assert.equal(screens(), before + 1)
   await key('Enter')
   await page.waitForFunction(() => window.ui.state.$pro)
   assert.doesNotMatch(screen(), /Lite 13/)
@@ -136,7 +169,9 @@ try {
   assert.doesNotMatch(screen(), /Within target/)
   await page.waitForFunction(() => !window.ui.frame.loading)
   assert.match(screen(), /61 ms.*Over target/)
+  const palette = page.waitForEvent('console', (m) => m.text().includes('data:image/svg+xml;base64,'))
   await page.keyboard.type('/radar')
+  await palette
   assert.match(screen(), /RadarChart/)
   await key('Enter')
   await page.waitForFunction(() => window.ui.source.includes('RadarChart') && !window.ui.frame.streaming)
@@ -145,11 +180,11 @@ try {
     () => window.ui.frame.blocks[0]?.text === 'Updated' && !window.ui.frame.streaming,
   )
   assert.match(screen(), /Updated/)
-  assert(logs.some(([type]) => type === 'clear'))
+  assert.equal(logs.filter(([type]) => type === 'clear').length, 0)
   assert.equal(await page.locator('input,textarea,table,[contenteditable]').count(), 0)
   await key('Escape')
   assert.equal(await page.evaluate(() => window.ui.isActive()), false)
-  assert.equal(logs.filter(([, line]) => line.includes('click (…)')).length, 0)
+  assert(logs.some(([, line]) => line.includes('click (…)')))
   assert.deepEqual(
     await page.evaluate(() =>
       Object.keys(window.ui.catalog).filter((name) => {
@@ -176,7 +211,7 @@ try {
   assert.deepEqual(errors, [])
   assert.deepEqual(requests, [])
   console.log(
-    'Offline Chromium smoke passed: native prompt, keyboard chat, all six demos, 82 catalog examples, source edits, stream cancellation and mobile layout.',
+    'Offline Chromium smoke passed: native and formatted actions, keyboard chat without clears, all six demos, 82 catalog examples, source edits, stream cancellation and mobile layout.',
   )
 } finally {
   await browser.close()
