@@ -22,11 +22,15 @@ function setup(respond: ChatOptions['respond'] = replyFor) {
   return { ui, log, clear, svg }
 }
 
-it('prints one self-contained screen without prompting, clearing or logging action objects', async () => {
+it('appends one full-height screen per update without clearing or prompting', async () => {
   const { ui, log, clear, svg } = setup()
   await ui.ask('compare laptops')
-  expect(log).toHaveBeenCalledTimes(1)
+  // Without DevTools formatters, the clickable attempt is an inert object above the picture.
+  expect(log).toHaveBeenCalledTimes(2)
+  expect(log.mock.calls[0][1]).toContain('padding-left:99%')
+  expect(log.mock.calls[1][1]).toMatch(/^padding-top:100vh;.*center bottom \/ contain/)
   expect(svg()).toContain('Lite 13')
+  expect(svg()).toContain('Enable custom formatters')
   expect(svg()).toContain('<image')
   await ui.ask('only 16 GB')
   expect(svg()).not.toContain('Lite 13')
@@ -34,13 +38,132 @@ it('prints one self-contained screen without prompting, clearing or logging acti
   await ui.ask('make it a line chart')
   expect(ui.source).toContain('LineChart')
   expect(ui.state.$pro).toBe(true)
-  expect(clear).not.toHaveBeenCalled()
   ui.start()
   await ui.key('ArrowDown')
-  expect(clear).toHaveBeenCalledTimes(2)
+  for (const c of 'abc') ui.insert(c)
+  const before = log.mock.calls.length
   ui.pause()
   await ui.key('Enter')
-  expect(clear).toHaveBeenCalledTimes(2)
+  expect(log.mock.calls.length).toBe(before + 1)
+  expect(clear).not.toHaveBeenCalled()
+})
+
+it('releases old frames once, before a request, after 150 frames', async () => {
+  const { ui, clear } = setup()
+  ui.start()
+  for (let i = 0; i < 160; i++) ui.insert(i.toString(36).at(-1)!)
+  expect(clear).not.toHaveBeenCalled()
+  await ui.key('Enter')
+  expect(clear).toHaveBeenCalledTimes(1)
+  ui.insert('b')
+  await ui.key('Enter')
+  expect(clear).toHaveBeenCalledTimes(1)
+})
+
+// Mimic Chrome with custom formatters enabled: format objects while logging.
+function devtools(enabled = true) {
+  type Node = string | [string, Record<string, any>, ...Node[]]
+  const formatters = () => (globalThis as { devtoolsFormatters?: any[] }).devtoolsFormatters ?? []
+  const text = (node: Node | undefined): string =>
+    typeof node === 'string'
+      ? node
+      : node
+        ? node
+            .slice(2)
+            .map((n) => text(n as Node))
+            .join('')
+        : ''
+  const views: { text: string; buttons: [string, object][] }[] = []
+  function format(object: object) {
+    const f = formatters().find((f) => f.header(object))
+    if (!f) return
+    const header: Node = f.header(object)
+    const buttons: [string, object][] = []
+    const walk = (node: Node) => {
+      if (typeof node === 'string') return
+      if (node[0] === 'object') {
+        const inner = formatters().find((f) => f.header(node[1].object))
+        if (inner?.hasBody(node[1].object))
+          buttons.push([text(inner.header(node[1].object)), node[1].object])
+      } else node.slice(2).forEach((n) => walk(n as Node))
+    }
+    walk(header)
+    return { text: text(header), buttons }
+  }
+  const log = vi.fn((...args: unknown[]) => {
+    const object = args.find((arg) => typeof arg === 'object')
+    const view = enabled && object && format(object as object)
+    if (view) views.push(view)
+  })
+  async function click(label: string) {
+    const token = views.at(-1)!.buttons.find(([name]) => name.includes(label))?.[1]
+    expect(token, label).toBeDefined()
+    formatters()
+      .find((f) => f.hasBody(token))!
+      .body(token)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  const ui = createConsoleChat({
+    console: { log, table: vi.fn(), warn: vi.fn(), groupCollapsed: vi.fn(), groupEnd: vi.fn() },
+    respond: replyFor,
+    templates: templateNames.map((name) => ({
+      label: templates[name].title,
+      prompt: templates[name].prompt,
+      glyph: 'bars' as const,
+    })),
+  })
+  return { ui, log, views, click, format, enable: () => (enabled = true) }
+}
+
+it('draws clickable buttons in place when DevTools formats objects', async () => {
+  const { ui, log, views, click } = devtools()
+  ui.menu()
+  expect(log).toHaveBeenCalledTimes(1)
+  expect(views.at(-1)!.text).toContain('What would you like to see?')
+  await click('Laptop comparison')
+  await vi.waitFor(() => expect(views.at(-1)!.text).toContain('Lite 13'))
+  await click('16 GB or more')
+  await vi.waitFor(() => expect(ui.state.$pro).toBe(true))
+  expect(views.at(-1)!.text).not.toContain('Lite 13')
+  expect(views.at(-1)!.buttons.map(([name]) => name)).toContain('Templates')
+  // A stale control from an older frame acts on the newest program.
+  await click('All models')
+  await vi.waitFor(() => expect(ui.state.$pro).toBe(false))
+  // Every update is the formatted screen. No picture, no clear.
+  expect(log.mock.calls.every((call) => !String(call[1]).includes('base64'))).toBe(true)
+  await click('Templates')
+  expect(views.at(-1)!.text).toContain('What would you like to see?')
+})
+
+it('edits text, picks options and steps sliders by clicking', async () => {
+  const { ui, views, click } = devtools()
+  await ui.ask('book a workshop')
+  const values = () => ui.frame.controls.slice(0, 3).map((c) => c.field?.value)
+  await click('Tool calls')
+  await click('+')
+  await vi.waitFor(() => expect(values().slice(1)).toEqual(['tools', [2]]))
+  await click('Edit')
+  expect(views.at(-1)!.text).toContain('Click the page, type a value for email')
+  ui.start()
+  for (const c of 'reader@example.org') ui.insert(c)
+  expect(views.at(-1)!.text).toContain('reader@example.org│')
+  await ui.key('Enter')
+  expect(values()).toEqual(['reader@example.org', 'tools', [2]])
+  await click('Confirm booking')
+  await vi.waitFor(() => expect(ui.state.$sent).toBe(true))
+})
+
+it('switches to clickable buttons when DevTools formats a stored message later', async () => {
+  const { ui, log, views, format, enable } = devtools(false)
+  ui.menu()
+  expect(log).toHaveBeenCalledTimes(2)
+  enable()
+  // DevTools opens and formats the earlier, stored object.
+  format(log.mock.calls[0][2] as object)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(log).toHaveBeenCalledTimes(3)
+  expect(views.at(-1)!.buttons.map(([name]) => name)).toContain('Laptop comparison')
+  ui.destroy()
 })
 
 it('composes components, appends new ones, and draws data supplied by the user', async () => {
@@ -167,8 +290,9 @@ it('uses short columns in a bottom dock and supports a text-only fallback', asyn
   expect(svg).toContain('Lite 13')
   expect(svg).toContain('<image')
   ui.mode('compact')
-  expect(log.mock.lastCall![1]).toContain('Lite 13')
-  expect(log.mock.lastCall![1]).not.toContain('base64')
+  expect(log.mock.lastCall![1]).toBe('padding-top:100vh')
+  expect(log.mock.lastCall![2]).toContain('Lite 13')
+  expect(log.mock.lastCall![2]).not.toContain('base64')
 })
 
 it('masks draft and saved password fields', async () => {
@@ -195,116 +319,4 @@ it('disposes an outstanding request before a late reply can draw', async () => {
   await task
   expect(ui.source).toBe('')
   expect(log).not.toHaveBeenCalled()
-})
-
-function transcript() {
-  const log = vi.fn()
-  const ui = createConsoleChat({
-    console: { log, table: vi.fn(), warn: vi.fn(), groupCollapsed: vi.fn(), groupEnd: vi.fn() },
-    respond: replyFor,
-    interactive: true,
-    templates: templateNames.map((name) => ({
-      label: templates[name].title,
-      prompt: templates[name].prompt,
-    })),
-  })
-  const latest = () => log.mock.calls.findLast(([format]) => format.includes('%o'))![2]
-  const screens = () => log.mock.calls.filter(([format]) => format === '%c ')
-  return { ui, log, latest, screens }
-}
-
-it('keeps the latest menu live across blur and ignores stale or disposed actions', async () => {
-  vi.useFakeTimers()
-  try {
-    const { ui, latest } = transcript()
-    ui.menu()
-    const templates = latest()
-    void templates['Laptop comparison']
-    await vi.runAllTimersAsync()
-    expect(ui.state.$pro).toBe(false)
-    ui.start()
-    const filters = latest()
-    ui.pause()
-    void filters['16 GB or more']
-    await vi.runAllTimersAsync()
-    expect(ui.state.$pro).toBe(true)
-    void filters['All models']
-    void templates['Site traffic']
-    await vi.runAllTimersAsync()
-    expect(ui.state.$pro).toBe(true)
-    void latest()['All models']
-    ui.destroy()
-    await vi.runAllTimersAsync()
-    expect(ui.source).toBe('')
-    expect(ui.errors).toEqual([])
-  } finally {
-    vi.useRealTimers()
-  }
-})
-
-it('runs form actions through the native menu, including validation, choices and slider steps', async () => {
-  vi.useFakeTimers()
-  vi.stubGlobal('prompt', () => 'reader@example.org')
-  try {
-    const { ui, latest, screens } = transcript()
-    await ui.ask('book a workshop')
-    async function press(label: string) {
-      const menu = latest()
-      void menu[label]
-      await vi.runAllTimersAsync()
-      // Comparing the objects deeply would invoke their getters.
-      expect(latest() !== menu).toBe(true)
-    }
-    await press('Confirm booking')
-    const svg = Buffer.from(
-      screens()
-        .at(-1)![1]
-        .match(/base64,([\w+/=]+)/)[1],
-      'base64',
-    ).toString()
-    expect(svg).toMatch(/required/)
-    await press('Edit email')
-    await press('topic · Tool calls')
-    await press('seats · + 1')
-    await press('Confirm booking')
-    expect(ui.state.$sent).toBe(true)
-    expect(ui.frame.controls.slice(0, 3).map((c) => c.field?.value)).toEqual([
-      'reader@example.org',
-      'tools',
-      [2],
-    ])
-  } finally {
-    vi.unstubAllGlobals()
-    vi.useRealTimers()
-  }
-})
-
-it('coalesces keyboard drafts, masks passwords and cancels pending output when paused', async () => {
-  vi.useFakeTimers()
-  try {
-    const { ui, log, screens } = transcript()
-    ui.start()
-    for (const c of 'compare laptops') await ui.key(c)
-    await vi.advanceTimersByTimeAsync(200)
-    expect(log).toHaveBeenCalledTimes(2)
-    expect(log.mock.lastCall![1]).toContain('compare laptops')
-    expect(screens()).toHaveLength(0)
-    await ui.key('Enter')
-    await ui.key('ArrowDown')
-    await ui.key('ArrowDown')
-    expect(screens()).toHaveLength(1)
-    await ui.ask('root = Input("sample","Test","password")')
-    await ui.key('ArrowDown')
-    await ui.key('Enter')
-    ui.insert('secret')
-    await vi.advanceTimersByTimeAsync(200)
-    expect(log.mock.lastCall![1]).toContain('••••••')
-    ui.insert('more')
-    ui.pause()
-    const count = log.mock.calls.length
-    await vi.runAllTimersAsync()
-    expect(log).toHaveBeenCalledTimes(count)
-  } finally {
-    vi.useRealTimers()
-  }
 })

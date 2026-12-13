@@ -20,7 +20,8 @@ async function* chunks(source: string, signal?: AbortSignal) {
   }
 }
 const ui = createConsoleChat({
-  interactive: true,
+  // Only used to release old frames now and then. Updates never clear.
+  clear: () => console.clear(),
   // Chrome does not publish the console's dimensions. A large height gap
   // without a corresponding width gap usually indicates a bottom dock.
   viewport() {

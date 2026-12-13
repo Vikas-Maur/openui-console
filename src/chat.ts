@@ -1,7 +1,7 @@
 import { createConsoleUI, catalog, type Options, type Control } from './index'
-import { actionMenu, wasFormatted, type ActionItem } from './formatters'
-import { controlActions } from './output'
-import { screen, printScreen, paletteStart, type ScreenItem } from './screen'
+import { card, cardSpacer, type CardActions } from './card'
+import { onFormatted, registerFormatter, wasFormatted } from './formatters'
+import { screen, printScreen, spacer, type ScreenItem } from './screen'
 
 export interface Reply {
   message?: string
@@ -11,10 +11,17 @@ export interface Reply {
 export interface ChatOptions extends Omit<Options, 'interactive' | 'frameOnly' | 'beforeSnapshot'> {
   templates?: (ScreenItem & { prompt: string })[]
   respond: (text: string, previous: string, signal: AbortSignal) => Reply | Promise<Reply>
-  /** Opt into replacing the whole Console on each live keyboard update. */
+  /**
+   * Frames are appended, never cleared, so updates do not flicker. When given,
+   * this is called before a new request once 150 frames have accumulated, to
+   * release old frames from DevTools.
+   */
   clear?: () => void
-  /** Add DevTools actions below each completed screen. */
-  interactive?: boolean
+  /**
+   * Draw clickable buttons when Chrome's custom formatters are enabled
+   * (DevTools Settings › Console). Otherwise draw a picture. Default true.
+   */
+  clickable?: boolean
   viewport?: () => { landscape: boolean; maxWidth: number }
 }
 const clean = (s: string) =>
@@ -46,8 +53,19 @@ export function createConsoleChat(options: ChatOptions) {
   let editing: Control | undefined
   let job: AbortController | undefined
   let keysController: AbortController | undefined
-  let draftTimer: ReturnType<typeof setTimeout> | undefined
-  let menuVersion = 0
+  // Whether DevTools drew our last formatted object. Unknown until we try.
+  let clickable: boolean | undefined =
+    options.clickable === false || !registerFormatter() ? false : undefined
+  const canClick = clickable !== false
+  let probe = true,
+    logging = false,
+    frames = 0
+  // DevTools formats stored messages when it opens or the setting changes.
+  const unwatch = onFormatted(() => {
+    if (logging || clickable === true || !canClick) return
+    clickable = true
+    setTimeout(() => draw(true), 0)
+  })
   const ui = createConsoleUI({
     ...options,
     frameOnly: true,
@@ -63,7 +81,7 @@ export function createConsoleChat(options: ChatOptions) {
       options.onFrame?.(frame)
       if (!frame.loading && !frame.streaming && focus >= frame.controls.length) select()
       home = false
-      if (!frame.streaming || (active && options.clear)) draw()
+      if (!frame.streaming || active) draw()
     },
   })
   function palette(): Item[] | undefined {
@@ -85,59 +103,7 @@ export function createConsoleChat(options: ChatOptions) {
       }))
     return home ? templates : undefined
   }
-  function actions(items?: Item[]) {
-    const version = ++menuVersion
-    const buttons: ActionItem[] = []
-    const add = (label: string, run: ActionItem['run']) => buttons.push({ key: label, label, run })
-    if (items) {
-      const start = items[0]?.glyph ? 0 : paletteStart(focus, items.length)
-      const visible = items[0]?.glyph ? items : items.slice(start, start + 8)
-      visible.forEach((item, i) => add(item.label, () => choose(item, start + i)))
-    } else if (!sourceView) {
-      buttons.push(
-        ...controlActions(ui.frame, true, (control, value) => {
-          reset()
-          // A direct edit uses the control's prompt. Choice buttons supply a value.
-          void apply(control, value)
-        }),
-      )
-    }
-    if (page > 0) add('Previous page', () => turnPage(-1))
-    if (page + 1 < pageCount) add('Next page', () => turnPage(1))
-    if (!home || browsingHistory || sourceView || input.startsWith('/')) add('Templates', menu)
-    if (typeof globalThis.prompt === 'function')
-      add('Ask…', () => {
-        const request = globalThis.prompt('Ask for a UI')
-        if (request?.trim()) void ask(request)
-        else draw()
-      })
-    if (!buttons.length) return
-    for (const button of buttons) {
-      const run = button.run
-      // Defer native getters until DevTools finishes inspection. A blur on
-      // the way to the Console must leave the latest controls operable.
-      button.run = () =>
-        setTimeout(() => {
-          if (version !== menuVersion || job || ui.frame.streaming) return
-          menuVersion++
-          last = ''
-          run()
-        }, 0)
-    }
-    const controls = actionMenu(buttons, true)
-    out.log('%cActions %o', 'font-weight:bold', controls)
-    if (!wasFormatted(controls)) {
-      out.log('%s', 'Expand ▸ Actions and click (…) beside a name.')
-      if (items === templates)
-        out.log(
-          '%s',
-          'For buttons, enable custom formatters in DevTools Settings → Preferences → Console, then reload.',
-        )
-    }
-  }
   function draw(force = false) {
-    clearTimeout(draftTimer)
-    if (ui.frame.streaming && !options.clear) return
     const items = palette()
     const frame: typeof ui.frame = sourceView
       ? {
@@ -157,8 +123,7 @@ export function createConsoleChat(options: ChatOptions) {
             : ''
     const { landscape, maxWidth } = options.viewport?.() ?? { landscape: false, maxWidth: 620 }
     const visibleInput = editing?.field?.sensitive ? '•'.repeat(input.length) : input
-    const picture = screen({
-      transcript: !options.clear,
+    const state = {
       landscape,
       frame,
       active,
@@ -175,13 +140,37 @@ export function createConsoleChat(options: ChatOptions) {
       sourceView,
       page,
       mode: ui.displayMode,
-    })
+    }
+    const picture = screen({ ...state, clickHint: canClick && clickable !== true })
     page = picture.index
     pageCount = picture.pages
     const signature = ui.displayMode + maxWidth + picture.svg
     if (!force && last === signature) return
     last = signature
-    if (active) options.clear?.()
+    frames++
+    if (ui.displayMode !== 'compact' && canClick && (clickable !== false || probe)) {
+      probe = false
+      const view = card(
+        {
+          ...state,
+          items,
+          home: items !== undefined && items === templates,
+          hasHistory: history.length > 0,
+          hasSource: !!ui.source,
+        },
+        actions,
+      )
+      logging = true
+      try {
+        out.log('%c ', cardSpacer, view)
+      } finally {
+        logging = false
+      }
+      // Chrome calls the formatter while logging. Without it, the object is a
+      // stray `{}`, which the picture's own spacer pushes out of view.
+      clickable = wasFormatted(view)
+      if (clickable) return
+    }
     if (ui.displayMode === 'compact') {
       const lines = [title || prompt]
       if (items) items.forEach((item, i) => lines.push((i === focus ? '› ' : '  ') + item.label))
@@ -201,10 +190,56 @@ export function createConsoleChat(options: ChatOptions) {
             lines.push((frame.controls[focus]?.id === b.id ? '› ' : '  ') + b.label)
         }
       if (status) lines.push(status)
-      if (active && (options.clear || visibleInput)) lines.push('> ' + visibleInput)
-      out.log('%s', lines.join('\n'))
-    } else printScreen(out, picture, ui.displayMode === 'wide' ? Math.max(maxWidth, 900) : maxWidth)
-    if (options.interactive && !frame.streaming) actions(items)
+      if (active) lines.push('> ' + visibleInput)
+      out.log('%c%s', spacer, lines.join('\n'))
+      return
+    }
+    printScreen(out, picture, ui.displayMode === 'wide' ? Math.max(maxWidth, 900) : maxWidth)
+  }
+  // Clicks arrive from whichever frame the person clicked, so act on the
+  // current program and ignore controls that no longer exist.
+  const busy = () => !!job || ui.frame.streaming
+  const current = (control: Control) => ui.frame.controls.find((c) => c.id === control.id)
+  const actions: CardActions = {
+    item(item, index) {
+      if (!busy()) void choose(item, index).catch(error)
+    },
+    control(control, value) {
+      if (busy()) return
+      const live = current(control)
+      if (!live) return error('That control changed. Use the newest screen.')
+      editing = undefined
+      draft()
+      select(ui.frame.controls.indexOf(live))
+      void apply(live, value)
+    },
+    edit(control) {
+      if (busy()) return
+      const live = current(control)
+      if (!live) return error('That control changed. Use the newest screen.')
+      select(ui.frame.controls.indexOf(live))
+      editing = live
+      draft('')
+      status = active
+        ? 'Type a value for ' + live.id + ' and press Enter. Esc cancels.'
+        : 'Click the page, type a value for ' + live.id + ' and press Enter.'
+      draw()
+    },
+    command(name) {
+      if (name === 'stop') return stop()
+      if (busy()) return
+      if (name === 'templates') menu()
+      else if (name === 'history') historyMenu()
+      else void ask('/source').catch(error)
+    },
+  }
+  async function choose(item: Item, index: number) {
+    const entry = browsingHistory ? history[index] : undefined
+    if (!entry || entry.prompt !== item.prompt) return ask(item.prompt)
+    reset()
+    previousPrompt = prompt
+    prompt = entry.prompt
+    ui.render(entry.source)
   }
   function draft(value = '', pos = value.length) {
     input = value
@@ -216,7 +251,6 @@ export function createConsoleChat(options: ChatOptions) {
     choice = Math.max(0, list?.findIndex((c) => c.selected) ?? 0)
   }
   function reset() {
-    clearTimeout(draftTimer)
     draft()
     editing = undefined
     browsingHistory = false
@@ -242,6 +276,7 @@ export function createConsoleChat(options: ChatOptions) {
   function menu() {
     stop()
     reset()
+    probe = true
     home = true
     draw(true)
   }
@@ -255,7 +290,7 @@ export function createConsoleChat(options: ChatOptions) {
   async function apply(control: Control, value?: unknown) {
     status = ''
     try {
-      if (control.field && value !== undefined) ui.fill(control.id, value)
+      if (control.field) ui.fill(control.id, value)
       else await ui.click(control.id)
     } catch (e) {
       error(e)
@@ -265,6 +300,11 @@ export function createConsoleChat(options: ChatOptions) {
   async function ask(value: string) {
     const request = value.trim()
     if (!request) return
+    probe = true
+    if (options.clear && frames >= 150) {
+      options.clear()
+      frames = 0
+    }
     stop()
     reset()
     const command = clean(request).replace(/^\//, '')
@@ -320,16 +360,13 @@ export function createConsoleChat(options: ChatOptions) {
       const option = c.field?.choices?.find((item) => clean(item.label) === label)
       if (option) return apply(c, option.value)
     }
-    if (!options.clear) last = ''
     const current = new AbortController()
     job = current
     try {
       const response = options.respond(request, ui.source, current.signal)
       if (response instanceof Promise && active) {
-        if (options.clear) {
-          status = 'Waiting for a response…'
-          draw()
-        } else out.log('%s', 'Waiting for a response…')
+        status = 'Waiting for a response…'
+        draw()
       }
       const answer = await response
       if (current.signal.aborted) return
@@ -340,10 +377,7 @@ export function createConsoleChat(options: ChatOptions) {
         home = false
         if (answer.patch !== undefined) ui.patch(answer.patch)
         else if (typeof answer.source === 'string') ui.render(answer.source)
-        else if (answer.source) {
-          if (active && !options.clear) out.log('%s', 'Streaming…  Esc to stop')
-          await ui.stream(answer.source)
-        }
+        else if (answer.source) await ui.stream(answer.source)
         if (current.signal.aborted) return
         if (ui.source && !ui.errors.length) {
           history.unshift({ prompt, source: ui.source })
@@ -357,17 +391,6 @@ export function createConsoleChat(options: ChatOptions) {
       if (job === current) job = undefined
     }
   }
-  // Console messages are immutable. Append a short draft only after typing pauses.
-  function showDraft() {
-    if (options.clear) return draw()
-    clearTimeout(draftTimer)
-    draftTimer = setTimeout(() => {
-      if (!editing && input.startsWith('/')) return draw()
-      const value = editing?.field?.sensitive ? '•'.repeat(input.length) : input
-      const start = Math.max(0, cursor - 60)
-      out.log('%s', '› ' + value.slice(start, cursor) + '│' + value.slice(cursor, cursor + 20))
-    }, 180)
-  }
   function insert(value: string) {
     if (!active || job || ui.frame.streaming) return
     draft(input.slice(0, cursor) + value + input.slice(cursor), cursor + value.length)
@@ -377,7 +400,7 @@ export function createConsoleChat(options: ChatOptions) {
       select(input.startsWith('/') ? 0 : -1)
       status = ''
     }
-    showDraft()
+    draw()
   }
   function activate(control: Control) {
     const field = control.field
@@ -387,32 +410,6 @@ export function createConsoleChat(options: ChatOptions) {
     draft('')
     status = 'Editing ' + control.id + '. Type a new value.'
     draw()
-  }
-  function choose(item: Item, index: number) {
-    if (!browsingHistory) return ask(item.prompt)
-    const entry = history[index]
-    reset()
-    previousPrompt = prompt
-    prompt = entry.prompt
-    ui.render(entry.source)
-  }
-  function turnPage(delta: number) {
-    select()
-    page = Math.max(0, Math.min(pageCount - 1, page + delta))
-    draw()
-  }
-  function showSelection() {
-    // Keep a large result in place while the keyboard moves through its actions.
-    const items = palette()
-    if (options.clear || pageCount > 1 || (items && items !== templates)) return draw()
-    clearTimeout(draftTimer)
-    const control = items ? undefined : ui.frame.controls[focus]
-    const field = control?.field
-    const label = items?.[focus]?.label ?? field?.name ?? control?.label
-    if (!label) return
-    const option = field?.slider ? field.value : field?.choices?.[choice]?.label
-    const hint = field?.slider ? '← → adjust' : field?.choices?.length ? '← → choose' : ''
-    out.log('%s', ['› ' + label, option, hint, 'Enter to select'].filter(Boolean).join('   '))
   }
   async function key(key: string, shift = false) {
     if (!active) return
@@ -428,10 +425,7 @@ export function createConsoleChat(options: ChatOptions) {
       if (editing || input || focus >= 0 || browsingHistory || sourceView) {
         reset()
         draw()
-      } else {
-        pause()
-        if (!options.clear) out.log('%s', 'Keyboard paused · Click the page to resume.')
-      }
+      } else pause()
     } else if (key === 'Enter') {
       if (editing) {
         const c = editing
@@ -462,38 +456,32 @@ export function createConsoleChat(options: ChatOptions) {
         const value = control.field.value
         await apply(control, Number((Array.isArray(value) ? value[0] : value) ?? min) + delta * step)
       } else if (!editing && choices?.length) choice = wrap(choice + delta, choices.length)
-      else {
-        if (delta > 0) cursor += Array.from(input.slice(cursor))[0]?.length ?? 0
-        else cursor -= Array.from(input.slice(0, cursor)).at(-1)?.length ?? 0
-        return showDraft()
-      }
-      showSelection()
+      else if (delta > 0) cursor += Array.from(input.slice(cursor))[0]?.length ?? 0
+      else cursor -= Array.from(input.slice(0, cursor)).at(-1)?.length ?? 0
+      draw()
     } else if (key === 'Home' || key === 'End') {
       cursor = key === 'Home' ? 0 : input.length
-      showDraft()
+      draw()
     } else if (key === 'PageUp' || key === 'PageDown') {
       if (editing) return
-      turnPage(key === 'PageUp' ? -1 : 1)
+      select()
+      page = Math.max(0, Math.min(pageCount - 1, page + (key === 'PageUp' ? -1 : 1)))
+      draw()
     } else if (key === 'Tab' || key === 'ArrowUp' || key === 'ArrowDown') {
       if (editing) return
       const back = key === 'ArrowUp' || (key === 'Tab' && shift)
       select(focus === -1 ? (back ? count - 1 : count ? 0 : -1) : wrap(focus + (back ? -1 : 1), count))
-      showSelection()
+      draw()
     } else if (Array.from(key).length === 1) insert(key)
   }
   function start() {
-    if (active) return
     active = true
-    if (options.clear) draw(true)
-    else {
-      out.log('%s', 'Keyboard on · Type a request or use ↑ ↓ and Enter. Esc pauses.')
-      if (input) showDraft()
-    }
+    probe = true
+    draw(true)
   }
   function pause() {
     active = false
-    clearTimeout(draftTimer)
-    if (options.clear && !options.interactive) draw(true)
+    draw(true)
   }
   // Only the host that calls start() can forward ordinary keystrokes.
   // Never read text from other page editors or keep listening after disposal.
@@ -559,17 +547,14 @@ export function createConsoleChat(options: ChatOptions) {
     )
     return () => {
       controller.abort()
-      if (keysController === controller) {
-        clearTimeout(draftTimer)
-        active = false
-      }
+      if (keysController === controller) active = false
     }
   }
   const originalMode = ui.mode
   const dispose = ui.destroy
   return Object.assign(ui, {
     destroy() {
-      menuVersion++
+      unwatch()
       active = false
       keysController?.abort()
       job?.abort()

@@ -4,15 +4,21 @@ import { svgDataUrl } from './charts'
 // Chrome's custom formatter protocol uses JSONML. A nested object with a body is
 // a real disclosure control in DevTools. Chrome requests the body on first open.
 // Recognize only our own objects. Never inspect a property of an unrelated log.
-type JsonML = [string, Record<string, unknown>, ...(string | JsonML)[]]
+export type JsonML = [string, Record<string, unknown>, ...(string | JsonML)[]]
 type Entry = { header: JsonML | (() => JsonML); open?: () => void; body?: JsonML }
 const formatted = new WeakSet<object>()
 export const wasFormatted = (object: object) => formatted.has(object)
 const entries = new WeakMap<object, Entry>()
+const watchers = new Set<() => void>()
 const formatter = {
   header(object: object) {
-    const header = entries.get(object)?.header
-    return typeof header === 'function' ? header() : (header ?? null)
+    const entry = entries.get(object)
+    if (!entry) return null
+    formatted.add(object)
+    // DevTools may format stored messages later, when it opens. Tell listeners
+    // that clickable output works, but never log from inside the inspector.
+    for (const watcher of watchers) watcher()
+    return typeof entry.header === 'function' ? entry.header() : entry.header
   },
   hasBody(object: object) {
     const entry = entries.get(object)
@@ -27,8 +33,36 @@ const formatter = {
     const open = entry.open
     delete entry.open
     setTimeout(open, 0)
-    return ['span', { style: 'color:#a0a0a0' }, '↳']
+    // An empty body keeps the message height. If it grows, DevTools stops
+    // following new messages and the result of the click lands out of view.
+    return ['span', {}]
   },
+}
+
+/** Register the shared formatter. Returns false when the host froze the registry. */
+export function registerFormatter() {
+  const host = globalThis as typeof globalThis & { devtoolsFormatters?: unknown[] }
+  try {
+    const registered = (host.devtoolsFormatters ??= [])
+    if (!Array.isArray(registered)) return false
+    if (!registered.includes(formatter)) registered.push(formatter)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** An object that DevTools draws with `header`. With `open`, one click runs it once. */
+export function formattable(header: JsonML | (() => JsonML), open?: () => void): object {
+  const token = Object.create(null)
+  entries.set(token, { header, open })
+  return token
+}
+
+/** Called whenever DevTools formats one of our objects. Returns an unsubscribe function. */
+export function onFormatted(watcher: () => void) {
+  watchers.add(watcher)
+  return () => void watchers.delete(watcher)
 }
 
 export interface ActionItem {
@@ -58,25 +92,11 @@ export function actionMenu(
       },
     })
   }
-  if (!interactive) return actions
-  const host = globalThis as typeof globalThis & { devtoolsFormatters?: unknown[] }
-  try {
-    const registered = (host.devtoolsFormatters ??= [])
-    if (!Array.isArray(registered)) return actions
-    if (!registered.includes(formatter)) registered.push(formatter)
-  } catch {
-    // A host can freeze its formatter registry. Getter controls still work.
-    return actions
-  }
+  // A host can freeze its formatter registry. Getter controls still work.
+  if (!interactive || !registerFormatter()) return actions
   // Chrome evaluates the header while logging, so CSS and JSONML only need to
   // be built if formatters are enabled. Without them we print the native blocks.
-  entries.set(actions, {
-    header: () => {
-      const header = frame ? card(frame, items, wide) : buttons(items)
-      formatted.add(actions)
-      return header
-    },
-  })
+  entries.set(actions, { header: () => (frame ? card(frame, items, wide) : buttons(items)) })
   return actions
 }
 

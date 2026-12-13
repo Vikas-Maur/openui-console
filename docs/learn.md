@@ -6,7 +6,7 @@ Open the [demo](../README.md#run-the-demo) in desktop Chrome and press **Ctrl Sh
 
 ## Follow one request
 
-Type `` ask`compare laptops` `` at Chrome's native prompt. To use the keyboard, click inside the dotted border, type **compare laptops** and press Enter. Chrome sends keystrokes to the focused page. The demo prints a short draft after a pause and keeps previous results visible.
+Type `` ask`compare laptops` `` at Chrome's native prompt. To see the live keyboard experience, click the page once, type **compare laptops** and press Enter. That gives the host page keyboard focus. Chrome doesn't expose DevTools keystrokes to page scripts.
 
 [console.ts](../demo/console.ts) wires the demo to [chat.ts](../src/chat.ts). The chat checks for a local command or a matching control, then asks the configured responder for a program. [requests.ts](../demo/requests.ts) can combine examples and create charts from supplied data. For laptops it selects the [comparison template](../demo/examples.ts). It streams the statements in keyboard mode. At the native prompt it prints a completed screen to preserve existing logs.
 
@@ -98,13 +98,25 @@ Run `ui.patch('title = CardHeader("Group size " + $count)')`. The label changes 
 
 ### How the keyboard reaches a control
 
-[chat.ts](../src/chat.ts) tracks a control index, an option index and an input buffer. The host opts in with `attach(window)` and `start()`. Moving the selection prints the selected control or highlights a menu item. Pressing Enter finds the current control and calls `ui.click` or `ui.fill`. An edit stays in the buffer until Enter commits it. Escape discards the draft. Window blur pauses keyboard handling.
+[chat.ts](../src/chat.ts) tracks a control index, an option index and an input buffer. The host opts in with `attach(window)` and `start()`. Moving the selection changes the highlight. Pressing Enter finds the current control and calls `ui.click` or `ui.fill`. An edit stays in the buffer until Enter commits it. Escape discards the draft. Window blur pauses keyboard handling.
 
-[screen.ts](../src/screen.ts) lays out text, table cells, charts and controls in one SVG. Long responses get pages. Moving to a control selects the page that contains it. A shallow bottom dock puts the composer and two output columns side by side. Chrome scales the single background as the Console changes width. The demo prints a single completed screen for each stream. A host can opt back into replacing the whole Console on every keystroke and partial frame by supplying `clear: () => console.clear()` to `createConsoleChat`.
+[screen.ts](../src/screen.ts) lays out text, table cells, charts and controls in one SVG. Long responses get pages. Moving to a control selects the page that contains it. A shallow bottom dock puts the composer and two output columns side by side. Chrome scales the single background as the Console changes width.
+
+### Why the screen doesn't flicker
+
+A Console message can't change after it's logged. The first version cleared the Console and logged a new picture on each keystroke. Recorded at 60 frames per second, each clear left DevTools blank for 130 to 500 ms. That was the flicker. Appending without clearing left no blank frames.
+
+So every update appends one message. Its CSS starts with `padding-top:100vh`, a transparent area as tall as DevTools. The picture sits at the bottom. DevTools keeps the view scrolled to the newest message, so the new screen covers the old ones. Chrome doesn't tell the page how big the Console is, but CSS can use it. The picture width is `min(620px, 98%, (100vh - 100px) / ratio)`, so it fits the column and the visible height.
 
 ### How clicks reach a control
 
-An SVG background cannot receive clicks in DevTools. With `interactive: true`, the chat logs an **Actions** object below the picture. Each property is a getter. Expand the object and click `(…)` beside a label to invoke it. With Chrome's custom formatters enabled, [formatters.ts](../src/formatters.ts) turns the same actions into buttons. Opening a button asks for its disclosure body and queues the action. Moving focus into DevTools pauses keyboard input and keeps the latest menu active. Once a new menu prints, the old callbacks stop working.
+DevTools never sends mouse events to the page. Chrome's custom formatters are the exception. When that setting is on, Chrome asks the page to describe an object as limited HTML called JSONML. An object nested inside that output becomes a disclosure. Opening it asks the page for the object's body, and that request runs our code.
+
+[card.ts](../src/card.ts) draws the same screen as JSONML, and every button is one of those objects. A click asks for the body. [formatters.ts](../src/formatters.ts) returns an empty body and queues the action. An empty body matters: if the clicked message grew, DevTools would stop following new messages. Click handlers act on the current program. If a control from an older screen no longer exists, the status line says so.
+
+Chrome calls the formatter while the page logs, so the chat knows right away whether the setting is on. If it isn't, it logs the picture instead. If DevTools opens later and formats a stored message, the chat switches to buttons.
+
+DevTools removes `width`, `height`, `display` and flex from formatter styles. The layout uses padding, line height, tables and a percentage `margin-right` to cap the width. DevTools also floats each message's source link at the top right and squeezes formatter output beside it. A full-width `%c` spacer goes first, drops below the link, and leaves the whole column to the card.
 
 ## 4. Stream an answer in pieces
 

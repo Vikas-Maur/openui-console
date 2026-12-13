@@ -10,7 +10,6 @@ export interface ScreenItem {
 export interface Screen {
   frame: Frame
   active: boolean
-  transcript: boolean
   prompt: string
   input: string
   cursor: number
@@ -25,6 +24,8 @@ export interface Screen {
   page: number
   mode: Mode
   landscape: boolean
+  /** Explain how to turn on clickable controls. */
+  clickHint?: boolean
 }
 
 // Everything, including the caret and the chart, is drawn in one coordinate
@@ -57,7 +58,7 @@ const text = (
   `<text x="${x}" y="${y}" fill="${color}" font-family="${font}" font-weight="${weight}" font-size="${size}" text-anchor="${align}" xml:space="preserve">${escape(value)}</text>`
 const path = (d: string, color = white, width = 2) =>
   `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"/>`
-function glyph(name: ScreenItem['glyph'], color: string) {
+export function glyph(name: ScreenItem['glyph'], color: string) {
   switch (name) {
     case 'bars':
       return [11, 21, 15, 28].map((h, i) => rect(i * 9, 30 - h, 6, h, color, 1)).join('')
@@ -76,12 +77,12 @@ function glyph(name: ScreenItem['glyph'], color: string) {
   }
 }
 type Row = { height: number; svg: string; focus?: number; chart?: boolean }
+/** The first of at most eight visible list items, keeping the focused one in view. */
+export const listStart = (focus: number, count: number) =>
+  Math.min(Math.max(0, focus - 3), Math.max(0, count - 8))
 const width = 512,
   pad = 20,
   inner = width - 2 * pad
-export const paletteStart = (focus: number, count: number) =>
-  Math.min(Math.max(0, focus - 3), Math.max(0, count - 8))
-
 function rows(s: Screen) {
   const rows: Row[] = []
   const add = (height: number, svg: string, focus?: number) => rows.push({ height, svg, focus })
@@ -112,7 +113,7 @@ function rows(s: Screen) {
           fg = on ? ink : white
         add(
           76,
-          (s.transcript && !on ? '' : rect(0, 0, inner, 66, on ? white : '#1a1a1a', 9, edge)) +
+          rect(0, 0, inner, 66, on ? white : '#1a1a1a', 9, edge) +
             `<g transform="translate(18 17)">${glyph(item.glyph, fg)}</g>` +
             text(76, 39, clip(item.label, 31), 18, fg, 550) +
             text(inner - 20, 39, String(i + 1), 15, on ? ink : muted, 400, mono, 'end'),
@@ -126,8 +127,7 @@ function rows(s: Screen) {
           const x = j * 241,
             on = s.focus === i + j,
             fg = on ? ink : white
-          if (!s.transcript || on)
-            pair += rect(x, 0, 231, 87, on ? white : '#1a1a1a', 10, on ? white : edge)
+          pair += rect(x, 0, 231, 87, on ? white : '#1a1a1a', 10, on ? white : edge)
           pair += `<g transform="translate(${x + 15} 12)">${glyph(item.glyph, fg)}</g>`
           pair += text(x + 15, 69, clip(item.label, 21), 16, fg, 550)
           pair += text(x + 214, 26, '0' + (i + j + 1), 12, on ? '#555' : '#898989', 500, mono, 'end')
@@ -135,7 +135,7 @@ function rows(s: Screen) {
         add(97, pair, s.focus === i || s.focus === i + 1 ? s.focus : undefined)
       }
     } else {
-      const start = paletteStart(s.focus, s.items.length)
+      const start = listStart(s.focus, s.items.length)
       for (const [i, item] of s.items.slice(start, start + 8).entries()) {
         const on = start + i === s.focus
         add(
@@ -235,9 +235,7 @@ function rows(s: Screen) {
         const row = rows.at(-1)!
         if (on) row.focus = i
         row.svg +=
-          (s.transcript && !on
-            ? ''
-            : rect(actionWidth, 6, w, 37, bg, 8, on ? white : block.selected ? '#999' : edge)) +
+          rect(actionWidth, 6, w, 37, bg, 8, on ? white : block.selected ? '#999' : edge) +
           text(actionWidth + w / 2, 30, label, 15, fg, 550, 'system-ui', 'middle')
         actionWidth += w + 9
       }
@@ -246,7 +244,7 @@ function rows(s: Screen) {
   return rows
 }
 
-function keyboardHint(s: Screen) {
+export function keyboardHint(s: Screen) {
   if (!s.active) return 'Or type  ask`traffic`  at the Console prompt'
   if (s.sourceView) return 'PgUp / PgDn  scroll    Esc  back'
   if (s.frame.streaming) return 'Esc  stop stream'
@@ -289,7 +287,7 @@ export function screen(s: Screen) {
     ? 'Streaming…'
     : s.frame.loading
       ? 'Working…'
-      : s.active && !s.transcript
+      : s.active
         ? 'Keyboard on'
         : 'DevTools'
   let svg = rect(20, 17, 29, 26, white, 6) + path('M26 24L32 30L26 36M35 35H42', ink, 2.3)
@@ -337,44 +335,42 @@ export function screen(s: Screen) {
       y += 22
     }
   }
-  if (s.transcript) {
-    y = s.landscape ? Math.max(230, y + 20) : y + 30
+  y = s.landscape ? Math.max(y + 8, 164) : y + 14
+  svg +=
+    rect(pad, y, inner, 59, '#1c1c1c', 10, s.active ? '#a6a6a6' : '#505050') +
+    path(`M36 ${y + 24}l6 6-6 6`, white)
+  const placeholder = s.active
+    ? s.editing
+      ? 'Enter ' + s.editing
+      : 'Ask for a UI or type / to browse'
+    : 'Click the page to enable typing'
+  const start = Math.max(0, s.cursor - 38)
+  svg += text(
+    56,
+    y + 35,
+    s.input ? s.input.slice(start, start + 39) : placeholder,
+    16,
+    s.input ? white : muted,
+    400,
+    mono,
+  )
+  if (s.active) svg += rect(55 + (s.cursor - start) * 9.63, y + 19, 1.6, 21, white)
+  svg += rect(444, y + 12, 35, 35, white, 8) + path(`M461 ${y + 38}v-17m-7 7 7-7 7 7`, ink)
+  y += 84
+  const hint = keyboardHint(s)
+  svg += text(pad, y, hint, 14, muted, 400, mono)
+  y += 21
+  if (s.clickHint) {
     svg += text(
       pad,
-      y,
-      s.editing ? 'Enter to save · Esc to cancel' : 'Click the page to type · ↑ ↓ move · Enter select',
-      14,
-      muted,
+      y + 2,
+      'To click: F1 › Console › Enable custom formatters',
+      13,
+      '#8a8a8a',
       400,
       mono,
     )
-    y += 22
-  } else {
-    y = s.landscape ? Math.max(y + 8, 164) : y + 14
-    svg +=
-      rect(pad, y, inner, 59, '#1c1c1c', 10, s.active ? '#a6a6a6' : '#505050') +
-      path(`M36 ${y + 24}l6 6-6 6`, white)
-    const placeholder = s.active
-      ? s.editing
-        ? 'Enter ' + s.editing
-        : 'Ask for a UI or type / to browse'
-      : 'Click the page to enable typing'
-    const start = Math.max(0, s.cursor - 38)
-    svg += text(
-      56,
-      y + 35,
-      s.input ? s.input.slice(start, start + 39) : placeholder,
-      16,
-      s.input ? white : muted,
-      400,
-      mono,
-    )
-    if (s.active) svg += rect(55 + (s.cursor - start) * 9.63, y + 19, 1.6, 21, white)
-    svg += rect(444, y + 12, 35, 35, white, 8) + path(`M461 ${y + 38}v-17m-7 7 7-7 7 7`, ink)
-    y += 84
-    const hint = keyboardHint(s)
-    svg += text(pad, y, hint, 14, muted, 400, mono)
-    y += 21
+    y += 23
   }
   const totalWidth = s.landscape ? width * 3 : width
   return {
@@ -386,15 +382,25 @@ export function screen(s: Screen) {
   }
 }
 
+/**
+ * DevTools cannot edit a message, and console.clear() blanks the panel for a
+ * few hundred milliseconds. So every frame is a new message: a transparent
+ * spacer one viewport tall with the picture at its bottom. The Console stays
+ * scrolled to the newest message, which covers everything logged before it.
+ * The picture also shrinks to fit the visible height. Chrome reports neither
+ * size to the page, but CSS can use the DevTools viewport (`vh`) and the
+ * message column (`%`).
+ */
+export const spacer = 'padding-top:100vh'
 export function printScreen(
   out: Pick<Console, 'log'>,
   picture: ReturnType<typeof screen>,
   maxWidth: number,
 ) {
-  const ratio = picture.height / picture.width
-  const padding = `min(${Math.round((maxWidth * ratio) / 2) - 7}px,${49 * ratio}%) min(${maxWidth / 2 - 4}px,49%)`
+  const ratio = +(picture.height / picture.width).toFixed(4)
+  const width = `min(${Math.round(maxWidth)}px, 98%, calc((100vh - 100px) / ${ratio}))`
   out.log(
     '%c ',
-    `padding:${padding};background:url("${svgDataUrl(picture.svg)}") center / contain no-repeat;font-size:12px`,
+    `${spacer};padding-right:calc(${width} / 2);padding-bottom:calc(${width} * ${ratio});padding-left:calc(${width} / 2);line-height:0;font-size:0;background:url("${svgDataUrl(picture.svg)}") center bottom / contain no-repeat`,
   )
 }

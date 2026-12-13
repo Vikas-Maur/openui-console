@@ -2,7 +2,7 @@
 
 # OpenUI Console
 
-A browser DevTools renderer for [OpenUI Lang](https://www.openui.com/). Ask for a table and chart in Chrome's Console, then click a filter or ask for a different chart. The page hosts the JavaScript. The output and controls stay in DevTools.
+A browser DevTools renderer for [OpenUI Lang](https://www.openui.com/). Type a request, watch a table and chart stream into Chrome's Console, then change the filter or ask for a different chart. The page hosts the JavaScript. The entire interface, including the caret, renders in the Console.
 
 [Watch the 52-second demo](assets/openui-console.mp4) · [Walkthrough](docs/learn.md) · [Conformance](conformance/README.md)
 
@@ -19,11 +19,9 @@ npm ci
 npm run dev
 ```
 
-Open the local URL in Chrome. Press **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS. The demo keeps your Console history.
+Open the local URL in Chrome. Press **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS. The screen updates in place without flicker. There are three ways to use it.
 
-**Use the mouse.** Expand the **Actions** object below the latest result. Click `(…)` beside **Laptop comparison**, then do the same beside **16 GB or more** in the new Actions row. **Ask…** opens a prompt for a new request.
-
-For buttons you can click directly in Chrome, press **F1** in DevTools, go to **Preferences → Console**, check **Enable custom formatters** and reload the page. Use the newest Actions row after each change. Older rows are inactive.
+**Click.** Press **F1** in DevTools, check **Console → Enable custom formatters**, and reload the page. The templates, filters, options, slider steps and **Templates**, **History** and **Source** become buttons you click inside the Console. Text fields have an **Edit** button. Click the page afterwards to type the value. Without the setting, the screen is a picture and the next two ways still work.
 
 **Keep focus in DevTools.** Enter these expressions one at a time at Chrome's JavaScript prompt. Each prints a complete screen and preserves the log.
 
@@ -33,9 +31,9 @@ ask`16 GB or more`
 ask`make it a line chart`
 ```
 
-**Use the keyboard.** Click inside the dotted border to start typing. A short line shows your draft when you pause. Switching focus away pauses keyboard input. Click the page again to resume.
+**Use the live keyboard.** Click the launch page inside the dotted border once. The page now receives keystrokes, while the prompt and results stay in DevTools. Switching focus away pauses keyboard input. Click the page again to resume.
 
-1. Type **compare laptops** and press Enter. The demo keeps the previous result visible while the program streams, then prints the completed table and chart together.
+1. Type **compare laptops** and press Enter. Watch the heading, table, chart and controls arrive as the OpenUI program streams.
 2. Press Down twice and Enter. Both the chart and the table now show only models with 16 GB or more.
 3. Type **make it a line chart** and press Enter. The filter stays applied.
 4. Type **/chart** to search the catalog, or **/history** to revisit a program. Select with Up or Down and press Enter.
@@ -79,7 +77,8 @@ The following example runs in a browser ES module. It uses the same chat rendere
 import { createConsoleChat } from 'openui-console'
 
 const chat = createConsoleChat({
-  interactive: true,
+  // Optional. Called before a request once 150 frames have piled up.
+  clear: () => console.clear(),
   templates: [{ label: 'Counter', prompt: 'Counter' }],
   respond: () => ({
     source: `root = Card([title, Buttons([next])])
@@ -93,6 +92,8 @@ chat.attach(window)
 document.addEventListener('click', chat.start)
 chat.menu()
 ```
+
+Each update appends one new message instead of clearing the Console. A clear blanks DevTools for 100 to 500 ms, which is the flicker. Every message starts with a transparent spacer one viewport tall, and the Console stays scrolled to the bottom, so the newest screen covers the earlier ones. Scroll up to see them. The optional `clear` callback only releases old frames, and only between requests. Pass `clickable: false` to always draw the picture.
 
 Use `chat.destroy()` to release the keyboard listeners and renderer. Remove the host's click listener with `document.removeEventListener('click', chat.start)`. For ordinary incremental logs, use `createConsoleUI()`. That adapter prints changed rows, tables and charts without taking over the keyboard or clearing the Console.
 
@@ -136,7 +137,8 @@ The endpoint is an integration example. Escape aborts the supplied signal. The d
 ### Boundaries
 
 - Chrome accepts the renderer's SVG as a styled Console background. Other browsers may suppress it. Run `ui.mode("compact")` at the native prompt for plain text. The keyboard path uses ordinary key events and paste. For input methods that require composition, paste the finished text.
-- DevTools owns mouse events and keyboard focus. The SVG is a snapshot. Use the Actions row below it for clicks. The demo estimates dock orientation from the window size. Narrow panes may shrink text. Widen the Console or switch to plain text.
+- DevTools owns mouse events and keyboard focus. Buttons are clickable only with custom formatters enabled. Chrome runs a formatter button by opening it, so each one shows a small disclosure arrow under its edge. In picture mode, use the keyboard. The demo estimates dock orientation from the window size. Narrow panes may shrink text. Widen the Console or switch to plain text.
+- If you scroll up, DevTools stops following new messages. Scroll back to the bottom to see the current screen.
 - Tabs and accordions expose selected content. Modals appear inline. Markdown supports basic headings and emphasis. Remote images appear as descriptions and URLs to avoid automatic network requests. Long labels may be shortened. Inspect `ui.frame` and `ui.source` for full values.
 - Tool calls use the functions you supply. Treat generated programs as untrusted. Restrict tool permissions. Handle events such as `open_url` in your own `onAction` callback. No generated JavaScript runs.
 
