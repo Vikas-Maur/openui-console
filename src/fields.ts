@@ -15,6 +15,7 @@ import type { RendererView } from '@openuidev/lang-core/runtime'
 export interface Field {
   name: string
   display: string
+  sensitive?: boolean
   options?: string[]
   value: unknown
   /** Direct choices for mouse input, shared by DevTools and the playground. */
@@ -143,6 +144,7 @@ function textField(props: Props, type: string, b: Base): Field {
   const rules = [...b.rules, ...implied.filter((r) => !b.rules.some((x) => x.type === r.type))]
   return {
     name: b.name,
+    sensitive: inputType === 'password',
     get display() {
       const text = current()
       if (!text) return `[ ${hint(placeholder || (type === 'TextArea' ? 'type text' : 'type here'))} ]`

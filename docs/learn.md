@@ -2,32 +2,26 @@
 
 A renderer translates a description of an interface into something a person can see and use. Our input is OpenUI Lang. Our output is a sequence of browser console calls. A language model can write the input, but we can also write it ourselves. That makes the renderer easy to test.
 
-Open the [demo](https://openui-console.vercel.app) in desktop Chrome and press **Ctrl Shift J** or **Option Command J**. The page runs the script that registers `window.ui` and prints the menus. Once you see the Console, you can work entirely there.
+Open the [demo](../README.md#run-the-demo) in desktop Chrome and press **Ctrl Shift J** or **Option Command J**. The script registers `window.ui` and `window.ask`. All generated output goes to the DevTools Console.
 
-## Try one request without JavaScript
+## Follow one request
 
-Open the triangle next to **Explore** and click the dots beside **Ask**. With custom formatters enabled, click **Ask** directly. Enter **compare laptops** in the browser prompt.
+Type `` ask`compare laptops` `` at Chrome's native prompt. To see the live keyboard experience, click the page once with **Preserve log** off, type **compare laptops** and press Enter. The latter gives the host page keyboard focus and clears the Console on each redraw. Chrome doesn't expose DevTools keystrokes to page scripts.
 
-[console.ts](../demo/console.ts) receives the text. [requests.ts](../demo/requests.ts) first looks for a component name. For example, "show a radar chart" becomes `radarchart` and matches `RadarChart`. If that fails, [examples.ts](../demo/examples.ts) looks for keywords such as "laptops". An unmatched request leaves the current program in place. This local lookup cannot invent a new interface or fetch current prices.
+[console.ts](../demo/console.ts) wires the demo to [chat.ts](../src/chat.ts). The chat checks for a local command or a matching control, then asks the configured responder for a program. [requests.ts](../demo/requests.ts) can combine examples and create charts from supplied data. For laptops it selects the [comparison template](../demo/examples.ts). It streams the statements in keyboard mode. At the native prompt it prints a completed screen to preserve existing logs.
 
-Wait for the stream to finish. Choose **Menu → Source** to see the current OpenUI program. Find the following statements.
+Press Down twice, then Enter. Type **/source** to inspect the program.
 
 ```text
 $pro = false
 ram = Button("16 GB or more", @Set($pro,true))
 ```
 
-Open the latest **Controls** and select **16 GB or more**. The declaration supplies the initial value. The button changes the value in memory, so the source still says `false` after the click. You can inspect the current value with `ui.state.$pro`. The expressions for names, memory and prices read that same variable. The table and chart update together.
+The declaration supplies the initial value. The action changes the live store, so the source still says `false`. Inspect `ui.state.$pro` at the native prompt. The same value filters the arrays for laptop names, memory and prices. Both the table and chart change in one frame.
 
-```text
-"compare laptops" → Laptops example → OpenUI source → console table and chart
-                                            ↑                    │
-                                       $pro = true ← ram ← click filter
-```
+Type **make it a line chart**. The responder supplies a patch. The runtime merges the statements into the current program and retains the filter. Opening a program from **/history** instead starts a new runtime with the recorded source.
 
-Chrome owns the DevTools keyboard and the settings for custom formatters. Page JavaScript cannot switch them on or capture DevTools keystrokes. That is why the demo logs objects with getters, offers optional formatted buttons and opens a browser prompt for free text. A getter is a JavaScript property that runs a function when read. Clicking its dots explicitly asks Chrome to read it.
-
-<img src="../assets/sidebar.png" width="49%" alt="Native Chrome console showing expandable menus"> <img src="../assets/devtools.png" width="49%" alt="Chrome console with formatter buttons enabled">
+![An OpenUI response in Chrome DevTools](../assets/console-chat.png)
 
 ### What draws the landing page?
 
@@ -65,7 +59,7 @@ OpenUI source → element tree → display blocks
 OpenUI source → element tree → display blocks → console.log / console.table
 ```
 
-[output.ts](../src/output.ts) owns the native output. The demo reads the same frame to decide when to print the next console menu. You can remove the demo directory and still use the renderer on a blank page.
+[output.ts](../src/output.ts) owns the native output. The keyboard renderer consumes the same frame through `onFrame`. You can remove the demo directory and still use the renderer on a blank page.
 
 Try a console styling instruction directly.
 
@@ -102,33 +96,13 @@ OpenUI source → element tree → display blocks → DevTools
 
 Run `ui.patch('title = CardHeader("Group size " + $count)')`. The label changes and the count stays at 2. A patch merges statements into the current program. A new `ui.render` starts a fresh session.
 
-### Why the mouse works
+### How the keyboard reaches a control
 
-A browser page cannot attach an HTML click listener to a line in DevTools. Chrome does let a page describe how to display a JavaScript object. This is called a **custom formatter**. Open DevTools, press **F1**, choose **Preferences → Console → Enable custom formatters**, then reload and select Laptops in the Console.
+[chat.ts](../src/chat.ts) tracks a control index, an option index and an input buffer. The host opts in with `attach(window)` and `start()`. Moving the selection changes the highlight. Pressing Enter finds the current control and calls `ui.click` or `ui.fill`. An edit stays in the buffer until Enter commits it. Escape discards the draft. Window blur pauses keyboard handling.
 
-[formatters.ts](../src/formatters.ts) builds a card using JSONML, a tree of arrays. For example, `["span", {}, "All models"]` describes a text label. Chrome accepts a small set of tags and styles. It controls the actual layout. Each clickable control uses a separate nested object.
+[screen.ts](../src/screen.ts) lays out text, table cells, charts and controls in one SVG. Long responses get pages. Moving to a control selects the page that contains it. A shallow bottom dock puts the composer and two output columns side by side. Chrome scales the single background as the Console changes width. The host supplies a clear callback for live updates. Native prompt requests keep the log intact.
 
-```text
-Chrome asks for the card header → the formatter returns the visible layout
-```
-
-Chrome also asks if the nested object has a body. A yes lets you open that object by clicking its label. The formatter keeps a WeakMap of objects it created. For unrelated objects it returns null without reading their properties.
-
-```text
-Click "16 GB or more" → Chrome asks for its body → the formatter queues the filter
-```
-
-For a button the formatter consumes the callback once and schedules it after the inspector finishes reading. For a table, the body is just data. This is why expanding the table leaves the filter alone. Choice fields supply their values to the same field adapter as `ui.fill`. A slider supplies steps. Free text goes through a browser prompt.
-
-```text
-Click "16 GB or more" → open → run the filter → $pro becomes true → fresh card
-```
-
-Chrome caches the first expansion. The renderer prints a new card and retires the old controls. It checks both the current menu and the program revision. A late click cannot run a control in a replacement program. A script that reads an action property can also run it, so use sample data and keep real side effects behind host permission checks.
-
-If Chrome skips the formatter, the renderer falls back to ordinary console calls and an object with **getters**. A getter is a property that runs a function when read. Expand **Controls** and click the dots beside an entry to read it. The demo checks whether Chrome formatted its previous menu. When it did, the renderer prepares a complete interactive card. Otherwise it prints the controls after the native chart or table so they stay within reach.
-
-By default, old output stays in the Console. For a dedicated demo, **Clear on update** lets the playground call `console.clear()` before each completed update. This affects all console messages. The library never clears the console itself. Keep that option off when debugging other code.
+The original `createConsoleUI` adapter still supports optional formatter controls. [formatters.ts](../src/formatters.ts) implements that separate path. The chat renderer requires no formatter settings.
 
 ## 4. Stream an answer in pieces
 
@@ -167,7 +141,7 @@ ui.mode("standard")
 ui.mode("wide")
 ```
 
-Compact mode prints chart summaries and labeled rows. The native fallback uses console tables for inspection and column sorting. A formatted card with a chart tucks its table behind a disclosure to save space. The tradeoff is that Chrome controls how many columns fit.
+Compact mode prints chart summaries and labeled rows. For native tables with column sorting use the plain console adapter.
 
 ## 6. Follow a form and an asynchronous tool
 
@@ -197,4 +171,4 @@ The [official fixture format](../conformance/fixtures/1.0/README.md) separates a
 
 The upstream fixtures use a small test library. Our [catalog tests](../test/catalog.test.ts) instead run one example for every name in the 82-component reference catalog. Some names are helpers such as `Series` inside a chart. Passing these examples establishes a working rendering path for each name. It cannot establish every combination of props or pixel parity with a web layout.
 
-To make a small change yourself, try `ui.component("PieChart")`. Open **Menu → Source**. Choose **Edit statement** and enter `root = RadialChart(["Direct","Search","Social"],[45,33,22])`. The data stays the same. The component name selects a different drawing algorithm.
+To make a small change yourself, try `ui.component("PieChart")`. Inspect `ui.source`, then run `ui.patch('root = RadialChart(["Direct","Search","Social"],[45,33,22])')`. The data stays the same. The component name selects a different drawing algorithm.

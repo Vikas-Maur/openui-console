@@ -14,6 +14,8 @@ export type { Frame, Block, Control } from './layout'
 export type { Mode, ConsoleTarget } from './output'
 
 export interface Options extends RendererCallbacks {
+  /** A custom host can consume frames without duplicating the native block log. */
+  frameOnly?: boolean
   console?: ConsoleTarget
   library?: Library
   tools?: ToolProviderInput
@@ -88,32 +90,33 @@ export function createConsoleUI(options: Options = {}) {
       : undefined
     frame = layout(result.tree.root, view, local, result.tree.isQueryLoading, pending)
     const generation = revision
-    print(
-      frame,
-      mode,
-      (id, value) => {
-        if (generation !== revision) return
-        const failed = (e: unknown) => {
+    if (!options.frameOnly)
+      print(
+        frame,
+        mode,
+        (id, value) => {
           if (generation !== revision) return
-          paint()
-          out.warn('%s', String(e))
-        }
-        if (value === undefined) void click(id).catch(failed)
-        else {
-          try {
-            fill(id, value)
-          } catch (e) {
-            failed(e)
+          const failed = (e: unknown) => {
+            if (generation !== revision) return
+            paint()
+            out.warn('%s', String(e))
           }
-        }
-      },
-      reset,
-      (next) => {
-        if (generation !== revision || streaming) return
-        mode = next
-        paint(true)
-      },
-    )
+          if (value === undefined) void click(id).catch(failed)
+          else {
+            try {
+              fill(id, value)
+            } catch (e) {
+              failed(e)
+            }
+          }
+        },
+        reset,
+        (next) => {
+          if (generation !== revision || streaming) return
+          mode = next
+          paint(true)
+        },
+      )
     options.onFrame?.(frame)
   }
   function clear() {
@@ -247,3 +250,5 @@ export function createConsoleUI(options: Options = {}) {
     destroy: clear,
   }
 }
+
+export { createConsoleChat, type ChatOptions, type Reply } from './chat'

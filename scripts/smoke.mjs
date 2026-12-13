@@ -12,28 +12,20 @@ try {
   page.on('request', (r) => {
     if (/^https?:/.test(r.url())) requests.push(r.url())
   })
-  // Keep handles to the actual objects sent to DevTools. Reading a getter is
-  // what Chrome does when the user clicks its (…) disclosure.
-  const menus = new Map()
-  page.on('console', (m) => {
-    const text = m.text()
-    logs.push([m.type(), text])
-    const name = text.match(
-      /font-weight:bold (Examples|Explore|Menu|Display|Program|Run|Streaming|History) \{/,
-    )?.[1]
-    if (name || text.includes('Controls · expand')) menus.set(name ?? 'Controls', m.args().at(-1))
+  page.on('console', (m) => logs.push([m.type(), m.text()]))
+  page.on('dialog', (d) => {
+    errors.push('Unexpected browser prompt')
+    void d.dismiss()
   })
-  const use = async (menu, key) => {
-    const handle = menus.get(menu)
-    assert(handle, 'Missing ' + menu)
-    assert.equal(await handle.evaluate((object, key) => object[key], key), key)
+  function screen() {
+    const css = logs.findLast(([, line]) => line.includes('data:image/svg+xml;base64,'))?.[1]
+    assert(css, 'Missing Console screen')
+    return Buffer.from(css.match(/base64,([\w+/=]+)/)[1], 'base64').toString()
   }
-  async function opens(menu, key, next) {
-    const incoming = page.waitForEvent('console', (m) =>
-      m.text().includes('font-weight:bold ' + next + ' {'),
-    )
-    await use(menu, key)
-    await incoming
+  const key = (k) => page.keyboard.press(k)
+  const send = async (text) => {
+    await page.keyboard.type(text)
+    await key('Enter')
   }
   const frame = () => page.evaluate(() => window.ui.frame.blocks)
   const ready = (id) =>
@@ -70,89 +62,94 @@ try {
       ),
     )
   }
-  await use('Examples', 'Traffic')
+  assert.match(screen(), /What would you like to see/)
+  await page.evaluate(() => window.ask`traffic`)
   await ready('monthly')
-  assert(logs.some(([type]) => type === 'table'))
-  assert(logs.some(([, line]) => line.includes('data:image/svg+xml;base64,')))
-  await use('Controls', '30 days')
-  await page.waitForFunction(() => window.ui.state.$range === '30d')
-  await use('Controls', 'Enlarge chart')
-  await page.waitForFunction(() => window.ui.displayMode === 'wide')
-  await use('Controls', 'Fit chart')
-  await page.waitForFunction(() => window.ui.displayMode === 'standard')
-  page.once('dialog', (d) => d.accept('compare laptops'))
-  await use('Menu', 'Ask')
+  assert.match(screen(), /Direct/)
+  assert.match(screen(), /<image/)
+  await page.evaluate(() => window.ask`30 days`)
+  assert.equal(await page.evaluate(() => window.ui.state.$range), '30d')
+  assert.match(screen(), /25430/)
+  assert.equal(logs.filter(([type]) => type === 'clear').length, 0)
+  await page.setViewportSize({ width: 1440, height: 940 })
+  await page.locator('main').click()
+  await page.waitForFunction(() => window.ui.isActive())
+  await send('compare laptops')
   await page.waitForFunction(() => window.ui.frame.streaming)
   await ready('ram')
-  await use('Controls', '16 GB or more')
-  assert.equal((await frame()).find((b) => b.kind === 'table').rows.length, 2)
-  await opens('Menu', 'Source', 'Program')
-  await use('Program', 'Stream')
+  assert.match(screen(), /Lite 13/)
+  await key('ArrowDown')
+  await key('ArrowDown')
+  await key('Enter')
+  await page.waitForFunction(() => window.ui.state.$pro)
+  assert.doesNotMatch(screen(), /Lite 13/)
+  await send('make it a line chart')
+  assert.equal(await page.evaluate(() => window.ui.state.$pro), true)
+  assert.match(await page.evaluate(() => window.ui.source), /LineChart/)
+  await send('site traffic')
   await page.waitForFunction(() => window.ui.frame.streaming)
-  await use('Streaming', 'Stop')
+  await key('Escape')
   await page.waitForFunction(() => !window.ui.source && !window.ui.frame.streaming)
-  await use('Examples', 'Booking')
+  await send('book a workshop')
   await ready('submit')
-  const invalid = page.waitForEvent(
-    'console',
-    (m) => m.type() === 'warning' && m.text().includes('required'),
-  )
-  await use('Controls', 'Confirm booking')
-  await invalid
-  assert(logs.some(([type, text]) => type === 'warning' && text.includes('required')))
-  assert.equal(await page.evaluate(() => window.ui.state.$sent), false)
-  page.once('dialog', (d) => d.accept('reader@example.org'))
-  await use('Controls', 'Edit email')
-  await use('Controls', 'topic · Tool calls')
-  await use('Controls', 'seats · + 1')
-  await use('Controls', 'Confirm booking')
+  await key('ArrowUp')
+  await key('Enter')
+  assert.match(screen(), /required/)
+  await key('ArrowDown')
+  await key('Enter')
+  await send('reader@example.org')
+  await key('ArrowDown')
+  await key('ArrowRight')
+  await key('Enter')
+  await key('ArrowDown')
+  await key('ArrowRight')
+  await key('ArrowDown')
+  await key('Enter')
   await page.waitForFunction(() => window.ui.state.$sent)
   assert.deepEqual(
     await page.evaluate(() => window.ui.frame.controls.slice(0, 3).map((c) => c.field.value)),
     ['reader@example.org', 'tools', [2]],
   )
-  await use('Examples', 'Inventory')
+  await send('inventory')
   await ready('stock.a.qty')
   const qty = async () => (await frame()).find((b) => b.kind === 'table').rows[0].Stock
   for (const [value, action, expected] of [
-    ['9', 'Save changes', 9],
-    ['21', 'Discard changes', 9],
+    [9, 'Save changes', 9],
+    [21, 'Discard changes', 9],
   ]) {
-    page.once('dialog', (d) => d.accept(value))
-    await use('Controls', 'Edit stock.a.qty')
-    assert.equal(await qty(), Number(value))
-    await use('Controls', action)
+    await send('stock.a.qty = ' + value)
+    assert.equal(await qty(), value)
+    await send(action)
     assert.equal(await qty(), expected)
   }
-  await use('Examples', 'Portfolio')
+  await send('portfolio')
   await ready('returns')
-  await use('Controls', 'Performance')
-  await use('Controls', '▸  Fund fees')
-  assert.match(JSON.stringify(await frame()), /0\.15% per year/)
-  const countMenus = () => logs.filter(([, text]) => text.includes('Controls · expand')).length
-  const start = countMenus()
-  await use('Examples', 'Queries')
+  await send('performance')
+  await send('fund fees')
+  assert.match(screen(), /0\.15% per year/)
+  await send('api health')
   await page.waitForFunction(() => window.ui.frame.loading)
-  assert.match(JSON.stringify(await frame()), /Checking US East/)
+  await ready('west')
+  assert.match(screen(), /24 ms/)
+  await send('US West')
+  assert.match(screen(), /Checking US West/)
+  assert.doesNotMatch(screen(), /Within target/)
   await page.waitForFunction(() => !window.ui.frame.loading)
-  assert.match(JSON.stringify(await frame()), /24 ms.*Within target/)
-  await use('Controls', 'US West')
-  assert.match(JSON.stringify(await frame()), /Checking US West/)
-  assert.doesNotMatch(JSON.stringify(await frame()), /24 ms|Within target/)
-  await page.waitForFunction(() => !window.ui.frame.loading)
-  assert.match(JSON.stringify(await frame()), /61 ms.*Over target/)
-  assert.equal(countMenus() - start, 2)
-  await opens('Menu', 'Examples', 'Explore')
-  page.once('dialog', (d) => d.accept('RadarChart'))
-  await opens('Explore', 'Components', 'Run')
-  await use('Run', 'RadarChart')
-  await page.waitForFunction(() => window.ui.source.includes('RadarChart'))
-  assert((await frame()).some((b) => b.kind === 'chart'))
-  await opens('Menu', 'Source', 'Program')
-  page.once('dialog', (d) => d.accept('root = TextContent("Updated")'))
-  await use('Program', 'Edit statement')
-  await page.waitForFunction(() => window.ui.frame.blocks[0]?.text === 'Updated')
-  assert.equal(logs.filter(([type]) => type === 'clear').length, 0)
+  assert.match(screen(), /61 ms.*Over target/)
+  await page.keyboard.type('/radar')
+  assert.match(screen(), /RadarChart/)
+  await key('Enter')
+  await page.waitForFunction(() => window.ui.source.includes('RadarChart') && !window.ui.frame.streaming)
+  await send('root = TextContent("Updated")')
+  await page.waitForFunction(
+    () => window.ui.frame.blocks[0]?.text === 'Updated' && !window.ui.frame.streaming,
+  )
+  assert.match(screen(), /Updated/)
+  assert(logs.some(([type]) => type === 'clear'))
+  assert.equal(await page.locator('input,textarea,table,[contenteditable]').count(), 0)
+  await key('Escape')
+  assert.equal(await page.evaluate(() => window.ui.isActive()), false)
+  assert.equal(logs.filter(([, line]) => line.includes('click (…)')).length, 0)
   assert.deepEqual(
     await page.evaluate(() =>
       Object.keys(window.ui.catalog).filter((name) => {
@@ -179,7 +176,7 @@ try {
   assert.deepEqual(errors, [])
   assert.deepEqual(requests, [])
   console.log(
-    'Offline Chromium smoke passed: console menus, all six demos, 82 catalog examples, source edits, stream cancellation and mobile layout.',
+    'Offline Chromium smoke passed: native prompt, keyboard chat, all six demos, 82 catalog examples, source edits, stream cancellation and mobile layout.',
   )
 } finally {
   await browser.close()
