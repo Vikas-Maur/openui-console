@@ -372,3 +372,83 @@ it('right-aligns numbers in tables, header included', () => {
   expect(td('Nuts')).not.toContain('text-align')
   expect(td('Name')).not.toContain('text-align')
 })
+
+const formFrame = (program: string) => {
+  const ui = createConsoleUI({ frameOnly: true })
+  ui.render(program)
+  return ui.frame
+}
+const styleOf = (tree: JsonML | string, label: string): string | undefined => {
+  if (typeof tree === 'string') return undefined
+  const kids = tree.slice(2) as (JsonML | string)[]
+  if (kids.some((k) => typeof k === 'string' && k.endsWith(label))) return String(tree[1].style)
+  for (const k of kids) {
+    const found = styleOf(k, label)
+    if (found) return found
+  }
+}
+
+it('draws a field with its label, a required star, its marks and a muted hint under it', () => {
+  const frame = formFrame(
+    'root = Form("f", Buttons([Button("Go")]), [FormControl("Workshop", RadioGroup("topic", [RadioItem("Tools", "Tool calls", "tools"), RadioItem("UI", "Generative UI", "ui")], null, {required: true})), FormControl("Plan", Select("plan", [SelectItem("a", "Alpha"), SelectItem("b", "Beta")], "Pick a plan"))])',
+  )
+  const { answer, text } = draw({ frame })
+  const shown = text(answer)
+  expect(shown).toContain('Workshop *')
+  expect(shown).not.toContain('topic')
+  expect(shown).toContain('○  Tools')
+  expect(shown).toContain('Tools — Tool calls')
+  expect(shown).toContain('UI — Generative UI')
+  // An empty Select says so instead of looking like two buttons.
+  expect(shown).toContain('‹Pick a plan›')
+  expect(styleOf(answer, '‹Pick a plan›')).toContain('color:#afafaf')
+})
+
+it('greys disabled chips and does not make them clickable', () => {
+  const frame = formFrame(
+    'root = Stack([Chips("tags", "multiple", [ChipItem("js", "JavaScript"), ChipItem("go", "Go", null, true)])])',
+  )
+  const { answer } = draw({ frame })
+  const json = JSON.stringify(answer)
+  expect(json).toContain('☐  JavaScript')
+  // The disabled chip is a plain greyed span, not a disclosure object.
+  expect(styleOf(answer, '☐  Go')).toContain('color:#6a6a6a')
+  expect(styleOf(answer, '☐  Go')).not.toContain('margin-left:-17px')
+})
+
+it('styles button variants with colour and border only, keeping the focus fill', () => {
+  const frame = formFrame(
+    'root = Stack([Button("Save", null, "primary"), Button("Back", null, "secondary"), Button("More", null, "tertiary"), Button("Delete", null, "secondary", "destructive"), IconButton("Find", Icon("search"))])',
+  )
+  const { answer } = draw({ frame })
+  expect(styleOf(answer, 'Save')).toMatch(/border:1px solid #e4e4e4.*font:700/)
+  expect(styleOf(answer, 'Back')).toMatch(/border:1px solid #353535.*font:550/)
+  expect(styleOf(answer, 'More')).toContain('border:1px solid #1c1c1c')
+  expect(styleOf(answer, 'Delete')).toContain('color:#ff7b72;border:1px solid #ff7b72')
+  expect(JSON.stringify(answer)).toContain('⌕  Find')
+  const focused = draw({ frame, focus: 3 })
+  expect(styleOf(focused.answer, 'Delete')).toContain('background:#f7f7f6;color:#b42318')
+})
+
+it("shows a slider's track and keeps a TextArea's line breaks", () => {
+  const ui = createConsoleUI({ frameOnly: true })
+  ui.render(
+    'root = Stack([Slider("level", "discrete", 0, 10, 1, [4], "Volume"), TextArea("bio", "About you")])',
+  )
+  ui.fill('bio', 'line one\nline two')
+  const { answer, text } = draw({ frame: ui.frame })
+  const shown = text(answer)
+  expect(shown).toContain('Volume')
+  expect(shown).toMatch(/0 ━+●─+ 10 {2}\[ 4 \]/)
+  expect(shown).toContain('[ line one')
+  expect(styleOf(answer, 'line two ]')).toContain('white-space:pre-wrap')
+})
+
+it('counts hint lines in the height, so fields with long hints page', () => {
+  const group = (n: number, detail: string) =>
+    `CheckBoxGroup("g${n}", [${[1, 2, 3].map((i) => `CheckBoxItem("Item ${i}", "${detail}", "i${i}")`).join(', ')}])`
+  const frame = (detail: string) =>
+    formFrame(`root = Stack([${Array.from({ length: 6 }, (_, n) => group(n, detail)).join(', ')}])`)
+  expect(draw({ frame: frame(''), height: 386 }).pages).toBe(1)
+  expect(draw({ frame: frame('a short description'), height: 386 }).pages).toBeGreaterThan(1)
+})

@@ -6,10 +6,11 @@ import {
   type CalloutVariant,
   type ChipVariant,
   type Control,
+  type ControlLook,
   type Run,
   type Tone,
 } from './layout'
-import { choiceMark } from './fields'
+import { caption, choiceMark, type Choice } from './fields'
 import { clip, glyph, keyboardHint, listStart, spacer, type Screen, type ScreenItem } from './screen'
 
 // The clickable version of the screen, drawn to match the picture. Chrome draws
@@ -112,6 +113,9 @@ const keyBadge = (key: string | undefined, on: boolean): JsonML | string =>
 // as a small marker. A click anywhere on the button still opens it.
 const cover = 'margin-left:-17px'
 const blockCover = 'margin:-18px 10px 10px -13px'
+// A destructive button's red, on the dark card and on the white focus fill.
+const red = '#ff7b72',
+  darkRed = '#b42318'
 function chip(
   label: string,
   on: boolean,
@@ -119,20 +123,46 @@ function chip(
   key?: string,
   size = 14,
   mark = selected ? '✓  ' : '',
+  look: ControlLook = {},
 ): JsonML {
-  const colors = on
-    ? `background:${white};color:${ink};border:1px solid ${white}`
-    : `background:#1c1c1c;color:${white};border:1px solid ${selected ? '#999999' : edge}`
+  // Variants change only colour, border and weight. Focus keeps the white fill.
+  let border = on ? white : selected ? '#999999' : edge
+  let color = on ? ink : white
+  let weight = 550
+  if (look.variant === 'primary') {
+    if (!on) border = '#e4e4e4'
+    weight = 700
+  } else if (look.variant === 'tertiary' && !on && !selected) border = '#1c1c1c'
+  if (look.destructive) color = border = on ? darkRed : red
+  const colors = `background:${on ? white : '#1c1c1c'};color:${color};border:1px solid ${border}`
   return [
     'span',
     {
-      style: `${colors};border-radius:8px;padding:7px 14px 7px 23px;font:550 ${size}px ${sans};white-space:nowrap;${cover}`,
+      style: `${colors};border-radius:8px;padding:7px 14px 7px 23px;font:${weight} ${size}px ${sans};white-space:nowrap;${cover}`,
     },
     hideTriangle(on ? white : '#1c1c1c'),
     keyBadge(key, on),
-    mark + label,
+    mark + (look.icon ? look.icon + '  ' : '') + label,
   ]
 }
+/** A choice that cannot be picked: greyed, and not a disclosure, so not clickable. */
+const unavailable = (label: string): JsonML => [
+  'span',
+  {
+    style: `background:#161616;color:#6a6a6a;border:1px solid #262626;border-radius:8px;padding:7px 14px;font:550 14px ${sans};white-space:nowrap`,
+  },
+  label,
+]
+const markOf = (choice: Choice) => {
+  const mark = choiceMark(choice)
+  return mark ? mark + '  ' : ''
+}
+/** Muted lines under a field: its hint, or the rest of a multi-line value. */
+const under = (text: string, style = `color:${muted};font-size:14px`): JsonML => [
+  'div',
+  { style: `${style};line-height:21px;white-space:pre-wrap;margin:-6px 0 8px` },
+  text,
+]
 /**
  * DevTools marks every clickable object with a disclosure triangle and
  * positions it, so it paints over the button. A nested object is positioned
@@ -974,6 +1004,11 @@ function blocks(
       if (!control) continue
       const focused = i === s.focus
       if (!control.field) {
+        const look: ControlLook = {
+          variant: block.variant,
+          destructive: block.destructive,
+          icon: block.icon,
+        }
         actions.push(
           button(
             chip(
@@ -983,20 +1018,35 @@ function blocks(
               s.hints?.['c:' + control.id],
               14,
               block.selected && block.mark ? block.mark + '  ' : undefined,
+              look,
             ),
             () => on.control(control),
           ),
         )
-        labels.push(block.label)
+        labels.push((block.icon ? block.icon + '  ' : '') + block.label)
         ids.push(i!)
         continue
       }
-      const choices = control.field.slider ? [] : (control.field.choices ?? [])
-      const words = [control.id, ...choices.map((c) => c.label)]
+      const f = control.field
+      const choices = f.slider ? [] : (f.choices ?? [])
+      const name = caption(f, control.id)
+      const words = [name, ...choices.map((c) => markOf(c) + c.label)]
+      // Muted lines under the row: the hint, and the rest of a multi-line value.
+      const chips = f.slider || (choices.length && choices.length <= 12)
+      const hintLines = f.hint && chips ? f.hint.split('\n').length : 0
+      const valueLines =
+        !choices.length && !f.slider && s.editing !== control.id ? f.display.split('\n').length - 1 : 0
       put(
         'control',
         (w) =>
-          choices.length ? 50 * chipLines(words, w, !!s.hints) : s.editing === control.id ? 64 : 50,
+          (f.slider
+            ? 50 * chipLines([name, '−', f.display, '+'], w, !!s.hints)
+            : choices.length
+              ? 50 * chipLines(words, w, !!s.hints)
+              : s.editing === control.id
+                ? 64
+                : 50) +
+          21 * (hintLines + valueLines),
         field(s, control, focused, on),
         { controls: [i!] },
       )
@@ -1085,40 +1135,49 @@ function field(s: CardScreen, control: Control, focused: boolean, on: CardAction
     {
       style: `color:${focused ? white : muted};font:${focused ? 600 : 500} 13px ${mono};padding-right:12px;white-space:nowrap`,
     },
-    (focused ? '› ' : '') + control.id,
+    (focused ? '› ' : '') + caption(f, control.id),
   ]
   const key = s.hints?.['c:' + control.id]
+  // A row, then muted lines for the field's hint under it.
+  const withHint = (main: JsonML, ...more: JsonML[]): JsonML =>
+    f.hint || more.length ? ['div', {}, main, ...more, ...(f.hint ? [under(f.hint)] : [])] : main
+  // The text row: its value already says what a hint would.
+  const plain = (main: JsonML, ...more: JsonML[]): JsonML =>
+    more.length ? ['div', {}, main, ...more] : main
   if (f.slider) {
     const value = Number((Array.isArray(f.value) ? f.value[0] : f.value) ?? f.slider.min)
     const step = (delta: number) => () => on.control(control, value + delta * f.slider!.step)
-    return row(
-      keyBadge(key, false),
-      name,
-      button(chip('−', false), step(-1)),
-      ['span', { style: `font:600 15px ${mono};padding:0 4px` }, String(value)],
-      button(chip('+', false), step(1)),
-      [
-        'span',
-        { style: `color:${muted};font:13px ${mono}` },
-        `${f.slider.min}–${f.slider.max}${focused ? '   ← →' : ''}`,
-      ],
+    return withHint(
+      row(
+        keyBadge(key, false),
+        name,
+        button(chip('−', false), step(-1)),
+        // The track, the range and the value, as the picture draws it.
+        ['span', { style: `font:15px ${mono};color:#dedede;white-space:pre` }, f.display],
+        button(chip('+', false), step(1)),
+        ...(focused ? [['span', { style: `color:${muted};font:13px ${mono}` }, '← →'] as JsonML] : []),
+      ),
     )
   }
   const choices = f.choices ?? []
   if (choices.length && choices.length <= 12)
-    return row(
-      name,
-      ...choices.map((choice, k) =>
-        button(
-          chip(
-            choice.label,
-            focused && k === s.choice,
-            choice.selected,
-            s.hints?.['o:' + control.id + ':' + k],
-            14,
-            choiceMark(choice).replace(' ', '  '),
-          ),
-          () => on.control(control, choice.value),
+    return withHint(
+      row(
+        name,
+        ...choices.map((choice, k) =>
+          choice.disabled
+            ? unavailable(markOf(choice) + choice.label)
+            : button(
+                chip(
+                  choice.label,
+                  focused && k === s.choice,
+                  choice.selected,
+                  s.hints?.['o:' + control.id + ':' + k],
+                  14,
+                  markOf(choice),
+                ),
+                () => on.control(control, choice.value),
+              ),
         ),
       ),
     )
@@ -1140,10 +1199,15 @@ function field(s: CardScreen, control: Control, focused: boolean, on: CardAction
         s.active ? 'Enter saves · Esc cancels' : 'Type on the page, or ask`value` in the Console',
       ],
     ]
-  return row(
-    name,
-    ['span', { style: `font:15px ${mono};color:#dedede` }, f.display || '—'],
-    button(chip('Edit', focused, false, key), () => on.edit(control)),
+  // A TextArea keeps its line breaks: the first line in the row, the rest under it.
+  const [first, ...rest] = (f.display || '—').split('\n')
+  return plain(
+    row(
+      name,
+      ['span', { style: `font:15px ${mono};color:#dedede` }, first],
+      button(chip('Edit', focused, false, key), () => on.edit(control)),
+    ),
+    ...(rest.length ? [under(rest.join('\n'), `font:15px ${mono};color:#dedede`)] : []),
   )
 }
 

@@ -280,7 +280,9 @@ export function createConsoleChat(options: ChatOptions) {
           run: () => (at(), apply(control)),
         })
       else if (!field.slider && field.choices?.length && field.choices.length <= 12)
-        field.choices.forEach((option, k) =>
+        field.choices.forEach((option, k) => {
+          // A disabled choice is shown greyed, never offered.
+          if (option.disabled) return
           list.push({
             id: 'o:' + control.id + ':' + k,
             label: option.label,
@@ -290,8 +292,8 @@ export function createConsoleChat(options: ChatOptions) {
               choice = k
               return apply(control, option.value)
             },
-          }),
-        )
+          })
+        })
       else
         list.push({
           id: 'c:' + control.id,
@@ -720,7 +722,14 @@ export function createConsoleChat(options: ChatOptions) {
   function activate(control: Control) {
     const field = control.field
     if (!field) return apply(control)
-    if (field.choices?.length && !field.slider) return apply(control, field.choices[choice]?.value)
+    if (field.choices?.length && !field.slider) {
+      const option = field.choices[choice]
+      if (option?.disabled) {
+        status = option.label + ' is unavailable.'
+        return draw()
+      }
+      return apply(control, option?.value)
+    }
     editing = control
     draft('')
     status = 'Editing ' + control.id + '. Type a new value.'

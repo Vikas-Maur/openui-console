@@ -489,3 +489,22 @@ describe('cards and data display', () => {
     ])
   })
 })
+
+it('prints field captions, hints and button symbols in the native console', () => {
+  const { ui, out } = setup()
+  ui.render(
+    [
+      'root = Form("f", Buttons([IconButton("Search", Icon("search"))]), [FormControl("Workshop", RadioGroup("topic", [RadioItem("Tools", "Tool calls", "tools")], null, {required: true}))])',
+    ].join('\n'),
+  )
+  const lines = out.log.mock.calls.map((c) =>
+    c
+      .slice(1)
+      .filter((x) => typeof x === 'string')
+      .join(' '),
+  )
+  expect(lines.some((l) => l.includes('Workshop *') && l.includes('○ Tools — Tool calls'))).toBe(true)
+  // The description is printed once, in the field's text.
+  expect(lines.filter((l) => l.includes('Tool calls'))).toHaveLength(1)
+  expect(lines.some((l) => l.includes('⌕ Search'))).toBe(true)
+})

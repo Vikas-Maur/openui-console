@@ -1,7 +1,7 @@
 import { isElementNode, isReactiveAssign, type ElementNode } from '@openuidev/lang-core'
 import type { RendererView } from '@openuidev/lang-core/runtime'
 import { chart } from './charts'
-import { field, type Field } from './fields'
+import { caption as fieldCaption, field, type Field } from './fields'
 
 export type Tone =
   | 'heading'
@@ -75,12 +75,31 @@ export type Block =
     | { kind: 'image'; url: string; alt: string }
     | { kind: 'chart'; svg: string; lines: string[] }
     /** `mark` replaces the ✓ of a selected control, e.g. ● for the open tab. */
-    | { kind: 'control'; label: string; id: string; selected: boolean; input?: boolean; mark?: string }
+    | ({
+        kind: 'control'
+        label: string
+        id: string
+        selected: boolean
+        input?: boolean
+        mark?: string
+      } & ControlLook)
     /** A framed note: the variant's mark and title, then the description's lines. */
     | { kind: 'callout'; variant: CalloutVariant; title: string; lines: string[] }
     /** Short siblings in a row (a Stack or Card with direction "row"). */
     | { kind: 'row'; cells: RowCell[] }
   ) & { cell?: Cell }
+/** How a control is drawn, beyond its label. Every key is optional. */
+export interface ControlLook {
+  /** A Button's variant. Unset draws like secondary but validates like primary. */
+  variant?: 'primary' | 'secondary' | 'tertiary'
+  destructive?: boolean
+  /** An IconButton's symbol, drawn before its label. */
+  icon?: string
+  /** A field's human label with a star when required. */
+  caption?: string
+  /** A field's muted text: descriptions, subtitles or a placeholder. */
+  hint?: string
+}
 export interface Control {
   id: string
   label: string
@@ -107,6 +126,7 @@ const words = (...values: unknown[]) =>
     .filter((v) => v != null && v !== '')
     .map(str)
     .join('  ')
+const invalid = (form: string) => 'invalid:' + form
 const variant = (v: string): Tone =>
   v === 'danger' || v === 'error' ? 'error' : v === 'success' || v === 'warning' ? v : 'accent'
 const calloutVariant = (v: unknown): CalloutVariant =>
@@ -165,10 +185,21 @@ const symbols: [RegExp, string][] = [
   [/mail|envelope|inbox/, '✉'],
   [/phone/, '☎'],
   [/home|house/, '⌂'],
-  [/settings|cog|gear/, '⚙'],
+  [/settings|cog|gear|sliders/, '⚙'],
   [/map-pin|location|pin|map/, '⌖'],
-  [/search/, '⌕'],
+  [/search|magnifier/, '⌕'],
   [/dollar|currency|price/, '$'],
+  [/pencil|(^|-)edit($|-)|pen-line|square-pen/, '✎'],
+  [/trash|delete|eraser/, '⌫'],
+  [/copy|clipboard/, '⧉'],
+  [/download/, '⤓'],
+  [/upload/, '⤒'],
+  [/refresh|rotate|redo|undo|repeat/, '↻'],
+  [/external|share/, '↗'],
+  [/send/, '➤'],
+  [/menu|list/, '☰'],
+  [/more|ellipsis|dots/, '⋯'],
+  [/filter|funnel/, '⏷'],
 ]
 export const symbol = (name: unknown) => {
   const key = typeof name === 'string' ? name.toLowerCase() : ''
@@ -384,14 +415,20 @@ export function layout(
     selected = false,
     input?: Field,
     form?: string,
+    look: ControlLook = {},
   ) {
     const base = id || label || 'action'
     let unique = base
     for (let i = 2; controls.some((c) => c.id === unique); i++) unique = base + '-' + i
     controls.push({ id: unique, label, run, field: input, form })
-    blocks.push({ kind: 'control', id: unique, label, selected, input: !!input })
+    const extra: ControlLook = { ...look }
+    if (input) {
+      extra.caption = fieldCaption(input, unique)
+      if (input.hint) extra.hint = input.hint
+    }
+    blocks.push({ kind: 'control', id: unique, label, selected, input: !!input, ...extra })
   }
-  function action(id: string, label: string, plan: any, form?: string) {
+  function action(id: string, label: string, plan: any, form?: string, look: ControlLook = {}) {
     // Only a single literal assignment has an unambiguous selected state.
     const step = plan?.steps?.length === 1 ? plan.steps[0] : undefined
     const selected =
@@ -402,15 +439,28 @@ export function layout(
       id,
       label,
       async () => {
-        if (form)
+        // Like react-ui, only a primary (or plain) button checks the form, so
+        // a secondary Cancel is never blocked by an empty required field.
+        if (form && (!look.variant || look.variant === 'primary')) {
+          let first: string | undefined
           for (const item of controls) {
             if (item.form !== form || !item.field) continue
             const problem = item.field.validate()
-            if (problem) throw new Error(item.id + ' · ' + problem)
+            if (problem) first ??= (item.field.label || item.id) + ' · ' + problem
           }
+          // Each field then shows its own error under it until it is fixed.
+          if (first) {
+            local.set(invalid(form), true)
+            throw new Error(first)
+          }
+          local.delete(invalid(form))
+        }
         await view.triggerAction(label, form, plan)
       },
       selected,
+      undefined,
+      undefined,
+      look,
     )
   }
   function table(columns: any[], form?: string) {
@@ -509,6 +559,8 @@ export function layout(
       form,
     )
   }
+  /** A FormControl's label, waiting for the field it labels. */
+  let caption: string | undefined
   function visit(value: unknown, form?: string) {
     if (Array.isArray(value)) {
       each(value, form)
@@ -541,8 +593,15 @@ export function layout(
     const bound = (v: unknown) => (isReactiveAssign(v) ? view.store.get(v.target) : v)
     const input = field(node, view, form)
     if (input) {
+      if (caption !== undefined) {
+        if (caption) input.label = caption
+        caption = undefined
+      }
       inputControl(input, form)
       controls.at(-1)!.statementId = node.statementId
+      // After a failed submit, each field says what is wrong with it, live.
+      const problem = form && local.get(invalid(form)) ? input.validate() : undefined
+      if (problem) line(problem, 'error')
       return
     }
     if (type.endsWith('Chart')) {
@@ -685,18 +744,29 @@ export function layout(
       case 'Form':
         visit(p.children ?? [p.fields, p.buttons], str(p.name))
         break
-      case 'FormControl':
-        line(p.label, 'subheading')
+      case 'FormControl': {
+        // The label goes in its field's row, with a star when required. An
+        // input that is not a field (or has not streamed in) keeps a heading.
+        const at = blocks.length
+        caption = str(p.label)
         children(p.input)
+        if (caption) blocks.splice(at, 0, { kind: 'text', text: caption, tone: 'subheading' })
+        caption = undefined
         line(p.hint, 'muted')
         break
+      }
       case 'Buttons':
         children(p.buttons)
         break
       case 'Button':
-      case 'IconButton':
-        action(id, str(p.label ?? p.name ?? props(p.icon).name), p.action, form)
+      case 'IconButton': {
+        const look: ControlLook = {}
+        if (['primary', 'secondary', 'tertiary'].includes(p.variant)) look.variant = p.variant
+        if (p.type === 'destructive') look.destructive = true
+        if (type === 'IconButton' && props(p.icon).name) look.icon = symbol(props(p.icon).name)
+        action(id, str(p.label ?? p.name ?? props(p.icon).name), p.action, form, look)
         break
+      }
       case 'Tabs': {
         const items = list(p.items).filter(isElementNode)
         const tab = items.find((i) => props(i).value === local.get(id)) ?? items[0]

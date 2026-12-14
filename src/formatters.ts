@@ -182,8 +182,19 @@ function card(frame: Frame, items: ActionItem[], wide: boolean): JsonML {
       const matches = items.filter((i) => i.id === block.id)
       if (block.input) {
         flush()
-        if (!matches.some((i) => i.selected)) body.push(['div', { style: 'color:#cfcfcf' }, block.label])
+        // The field's text carries its descriptions. With a choice made it is
+        // hidden, so its hint goes under the buttons instead.
+        const shown = !matches.some((i) => i.selected)
+        if (shown)
+          body.push([
+            'div',
+            { style: 'color:#cfcfcf;white-space:pre-wrap' },
+            (block.caption ? block.caption + '  ' : '') + block.label,
+          ])
+        else if (block.caption) body.push(['div', { style: 'color:#cfcfcf' }, block.caption])
         body.push(buttons(matches))
+        if (!shown && block.hint)
+          body.push(['div', { style: 'color:#bcbcbc;font-size:13px;white-space:pre-wrap' }, block.hint])
       } else group.push(...matches)
       continue
     }

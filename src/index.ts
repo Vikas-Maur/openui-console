@@ -216,7 +216,13 @@ export function createConsoleUI(options: Options = {}) {
   }
   async function click(id: string | number) {
     const generation = revision
-    await find(id).run()
+    try {
+      await find(id).run()
+    } catch (error) {
+      // A failed submit marks its fields. Draw them with their errors.
+      if (generation === revision && !streaming && view) paint()
+      throw error
+    }
     if (generation === revision) paint()
   }
   function fill(name: string, value: unknown) {
