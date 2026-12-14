@@ -330,6 +330,21 @@ it('returns to the screen it replaced, as left, when a stream is stopped', async
   expect(svg()).not.toContain('Too late')
 })
 
+it('says why a pasted program shows nothing', async () => {
+  const { ui, svg } = setup()
+  await ui.ask('root = Nonexistent("x")')
+  expect(svg()).toContain('Unknown component')
+  expect(svg()).toContain('/source shows the')
+  expect(svg()).not.toContain('Available components')
+  await ui.ask('root = Card([')
+  expect(svg()).toContain('That answer had nothing to show.')
+  // A model's message gives way to the values it got wrong.
+  const live = setup(async () => ({ source: 'root = BarChart()', message: 'Generated live.' }))
+  await live.ui.ask('chart please')
+  expect(live.svg()).toContain('Skipped 2 invalid values in BarChart')
+  expect(live.svg()).not.toContain('Generated live.')
+})
+
 it('paginates long content and navigates to controls outside the first page', async () => {
   const { ui, svg } = setup()
   ui.start()

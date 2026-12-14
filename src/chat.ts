@@ -111,7 +111,9 @@ export async function* smooth(
 const skipped = new Set(['type-mismatch', 'excess-args', 'null-required', 'missing-required'])
 /** One readable line. Skipped values are summarised; anything else is shown as is. */
 function describeErrors(errors: { code: string; message: string; component?: string }[]) {
-  if (!errors.every((e) => skipped.has(e.code))) return errors[0].message
+  // Parser messages go on to list every component. The first clause says it.
+  if (!errors.every((e) => skipped.has(e.code)))
+    return errors[0].message.split(' — ')[0].replace(/\.?$/, '. /source shows the program.')
   const where = [...new Set(errors.map((e) => e.component).filter(Boolean))].slice(0, 2)
   const count = errors.length === 1 ? 'an invalid value' : errors.length + ' invalid values'
   return `Skipped ${count}${where.length ? ' in ' + where.join(' and ') : ''}. /source shows the program.`
@@ -769,9 +771,14 @@ export function createConsoleChat(options: ChatOptions) {
         }
       }
       settle()
+      // Say what went wrong instead of the reply's own message.
       status = empty
         ? 'That answer had nothing to show, so the last screen stays. Try asking again.'
-        : (answer.message ?? '')
+        : ui.errors.length
+          ? describeErrors(ui.errors)
+          : ui.source && !ui.frame.blocks.length
+            ? 'That answer had nothing to show. Try asking again.'
+            : (answer.message ?? '')
       // Done, so the final screen can offer hint keys.
       if (job === current) job = undefined
       draw()
