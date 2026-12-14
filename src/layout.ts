@@ -160,7 +160,8 @@ export function layout(
     control(name + '.save', 'Save changes', async () => {
       view.setFieldValue(name, 'EditableTable', name, data)
       local.delete(key)
-      await view.triggerAction('Save changes', name)
+      // Saving writes the form field. Report it, but not as a message to the assistant.
+      await view.triggerAction('Save changes', name, { type: 'save_table' })
     })
     control(name + '.reset', 'Discard changes', () => {
       local.delete(key)

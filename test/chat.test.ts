@@ -389,6 +389,36 @@ it('uses two-digit hints when a screen has more than nine targets', async () => 
   expect(ui.state.$n).toBe(1)
 })
 
+it('sends @ToAssistant and plain buttons as the next message', async () => {
+  const program = [
+    'root = Stack([dash, more, form])',
+    'dash = Button("Show a Dashboard", @ToAssistant("Show me a sample dashboard"))',
+    'more = Button("Learn More")',
+    'form = Form("signup", Buttons([go]), [FormControl("Name", Input("name", "Your name"))])',
+    'go = Button("Sign up", @ToAssistant("Sign me up"))',
+  ].join('\n')
+  const respond = vi.fn((_text: string, _previous: string) => ({ source: program }))
+  const { ui, svg } = setup(respond)
+  await ui.ask('welcome')
+  ui.start()
+  await ui.key('1')
+  await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(2))
+  expect(respond.mock.calls[1][0]).toBe('Show me a sample dashboard')
+  expect(respond.mock.calls[1][1]).toBe(program)
+  await vi.waitFor(() => expect(svg()).toContain('Show me a sample dashboard'))
+  // A button without an action sends its label, and is not clicked again in a loop.
+  await ui.key('2')
+  await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(3))
+  expect(respond.mock.calls[2][0]).toBe('Learn More')
+  // A form button carries what was entered.
+  await ui.ask('name = Ada')
+  await ui.key('4')
+  await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(4))
+  expect(respond.mock.calls[3][0]).toBe('Sign me up\n\nForm signup:\nname: Ada')
+  await new Promise((r) => setTimeout(r, 20))
+  expect(respond).toHaveBeenCalledTimes(4)
+})
+
 it('lists every on-screen action in the Ctrl+K palette', async () => {
   const { ui, svg } = setup()
   await ui.ask(templates.Booking.prompt)

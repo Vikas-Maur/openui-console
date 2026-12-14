@@ -39,7 +39,13 @@ describe('native console', () => {
   })
   it('handles invalid and valid form submissions', async () => {
     const { ui, onAction } = setup()
-    ui.render(examples.Booking)
+    // A form button that also messages the assistant carries the form's values.
+    const source = examples.Booking.replace(
+      'Action([@Set($sent,true)])',
+      'Action([@Set($sent,true),@ToAssistant("Book it")])',
+    )
+    expect(source).not.toBe(examples.Booking)
+    ui.render(source)
     await expect(ui.click('submit')).rejects.toThrow()
     expect(onAction).not.toHaveBeenCalled()
     ui.fill('email', 'demo@example.org')

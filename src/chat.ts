@@ -40,6 +40,16 @@ type Target = { id: string; label: string; detail: string; run: () => unknown }
 /** Single digits for up to nine targets, otherwise two digits: 11–19, 21–29… */
 const hintKey = (i: number, count: number) =>
   count <= 9 ? String(i + 1) : String(Math.floor(i / 9) + 1) + String((i % 9) + 1)
+/** "name: value" lines for the form a button submitted, so the model sees what was entered. */
+function formValues(name?: string, state?: Record<string, unknown>) {
+  const fields = name ? state?.[name] : undefined
+  if (!fields || typeof fields !== 'object') return ''
+  const lines = Object.entries(fields as Record<string, unknown>).map(([key, field]) => {
+    const value = field && typeof field === 'object' && 'value' in field ? field.value : field
+    return `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`
+  })
+  return lines.length ? `Form ${name}:\n${lines.join('\n')}` : ''
+}
 
 export function createConsoleChat(options: ChatOptions) {
   const out = options.console ?? console
@@ -83,6 +93,21 @@ export function createConsoleChat(options: ChatOptions) {
     onAction(event) {
       status = event.humanFriendlyMessage || event.type
       options.onAction?.(event)
+      // @ToAssistant, and any Button without an action, is the person's next
+      // message. Send it after the click finishes drawing.
+      if (event.type === 'continue_conversation' && event.humanFriendlyMessage.trim()) {
+        const shown = event.humanFriendlyMessage.trim()
+        const extra = [event.params.context, formValues(event.formName, event.formState)]
+          .filter((part) => part !== undefined && part !== '')
+          .map((part) => (typeof part === 'string' ? part : JSON.stringify(part)))
+        setTimeout(() => void send(extra.length ? shown + '\n\n' + extra.join('\n') : shown, shown))
+      } else if (event.type === 'open_url' && typeof event.params.url === 'string') {
+        const url = event.params.url
+        status =
+          /^https?:/i.test(url) && globalThis.open?.(url, '_blank', 'noopener')
+            ? 'Opened ' + url
+            : 'Link: ' + url
+      }
     },
     onError(errors) {
       if (errors.length) status = errors[0].message
@@ -468,6 +493,12 @@ export function createConsoleChat(options: ChatOptions) {
       const option = c.field?.choices?.find((item) => clean(item.label) === label)
       if (option) return apply(c, option.value)
     }
+    return send(request)
+  }
+  /** Ask the model, skipping commands and label matching. `shown` is what the screen quotes. */
+  async function send(request: string, shown = request) {
+    stop()
+    reset()
     const current = new AbortController()
     job = current
     try {
@@ -481,7 +512,7 @@ export function createConsoleChat(options: ChatOptions) {
       status = answer.message ?? ''
       if (answer.source !== undefined || answer.patch !== undefined) {
         previousPrompt = prompt
-        prompt = request
+        prompt = shown
         home = false
         if (answer.patch !== undefined) ui.patch(answer.patch)
         else if (typeof answer.source === 'string') ui.render(answer.source)
