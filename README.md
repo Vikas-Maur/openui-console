@@ -50,6 +50,7 @@ ask`make it a line chart`
 | Enter | Send a request, run a button, edit a field or save a value. |
 | Left, Right | Move the caret, choose an option or adjust a slider. Press Enter to apply an option. |
 | Page Up, Page Down | Read another page of output or source code. |
+| Alt Left, `/back`, ‹ Back | Return to the previous answer as you left it, with its filters and typed values. |
 | Escape | Stop a stream, cancel an edit or leave a selection. Press it with an empty prompt and no selection to pause. |
 | `/` | Search commands, templates and 82 component names. |
 | `/templates`, `/source`, `/history` | Browse examples, inspect the program or rerun one of the last 25 programs. History lives in memory and reruns start with initial values. |

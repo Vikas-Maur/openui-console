@@ -573,3 +573,24 @@ it("keeps a TextArea's line breaks and shows a Select's placeholder in the pictu
   expect(picture.svg).toContain('>second ]<')
   expect(picture.svg).toContain('>‹Pick one›<')
 })
+
+it('goes back to the previous answer as the person left it', async () => {
+  const { ui, views, click } = devtools()
+  await ui.ask('compare laptops')
+  await click('16 GB or more')
+  await vi.waitFor(() => expect(ui.state.$pro).toBe(true))
+  expect(ui.canGoBack()).toBe(false)
+  await ui.ask('show me a site traffic dashboard')
+  expect(ui.source).toContain('AreaChart')
+  expect(ui.canGoBack()).toBe(true)
+  expect(views.at(-1)!.buttons.map(([name]) => name)).toContain('‹ Back')
+  await click('‹ Back')
+  // The laptops answer again, still filtered to 16 GB.
+  expect(ui.source).toContain('Lite 13')
+  expect(ui.state.$pro).toBe(true)
+  expect(ui.canGoBack()).toBe(false)
+  expect(views.at(-1)!.buttons.map(([name]) => name)).not.toContain('‹ Back')
+  // And /back says when there is nothing left.
+  await ui.ask('/back')
+  expect(views.at(-1)!.text).toContain('Nothing to go back to yet.')
+})

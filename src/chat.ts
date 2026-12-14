@@ -220,7 +220,7 @@ export function createConsoleChat(options: ChatOptions) {
     if (sourceView) return
     if (!editing && input.startsWith('/')) {
       const q = clean(input.slice(1)).replace(/\s+/g, '')
-      const commands = ['templates', 'history', 'source', 'help', 'compact', 'standard', 'wide']
+      const commands = ['back', 'templates', 'history', 'source', 'help', 'compact', 'standard', 'wide']
       return [
         ...(home ? [] : controlTargets()).map((t) => ({
           label: t.label,
@@ -384,7 +384,18 @@ export function createConsoleChat(options: ChatOptions) {
       page = picture.index
       pageCount = picture.pages
     }
-    const signature = ui.displayMode + maxWidth + '/' + column + '/' + height + '/' + page + picture.svg
+    const signature =
+      ui.displayMode +
+      maxWidth +
+      '/' +
+      column +
+      '/' +
+      height +
+      '/' +
+      page +
+      '/' +
+      backStack.length +
+      picture.svg
     if (!force && last === signature) return
     last = signature
     frames++
@@ -397,6 +408,7 @@ export function createConsoleChat(options: ChatOptions) {
           items,
           home: items !== undefined && items === templates,
           hasHistory: history.length > 0,
+          canGoBack: backStack.length > 0,
           hasSource: !!ui.source,
           maxWidth: Math.min(
             column ?? Infinity,
@@ -490,10 +502,38 @@ export function createConsoleChat(options: ChatOptions) {
         select()
         page = Math.max(0, Math.min(pageCount - 1, page + (name === 'next' ? 1 : -1)))
         draw()
-      } else if (name === 'templates') menu()
+      } else if (name === 'back') back()
+      else if (name === 'templates') menu()
       else if (name === 'history') historyMenu()
       else void ask('/source').catch(error)
     },
+  }
+  /** Screens to go back to, newest last, each with what the person had changed. */
+  const backStack: {
+    source: string
+    prompt: string
+    previousPrompt: string
+    saved: ReturnType<typeof ui.snapshot>
+  }[] = []
+  function remember(screen: (typeof backStack)[number]) {
+    if (!screen.source) return
+    backStack.push(screen)
+    backStack.splice(0, Math.max(0, backStack.length - 25))
+  }
+  /** Return to the screen before this answer, as the person left it. */
+  function back() {
+    const screen = backStack.pop()
+    if (!screen) {
+      status = 'Nothing to go back to yet.'
+      return draw()
+    }
+    stop()
+    reset()
+    home = false
+    prompt = screen.prompt
+    previousPrompt = screen.previousPrompt
+    ui.render(screen.source, screen.saved)
+    draw()
   }
   async function choose(item: Item, index: number) {
     if (item.run) {
@@ -504,6 +544,7 @@ export function createConsoleChat(options: ChatOptions) {
     }
     const entry = browsingHistory ? history[index] : undefined
     if (!entry || entry.prompt !== item.prompt) return ask(item.prompt)
+    remember({ source: ui.source, prompt, previousPrompt, saved: ui.snapshot() })
     reset()
     previousPrompt = prompt
     prompt = entry.prompt
@@ -586,6 +627,7 @@ export function createConsoleChat(options: ChatOptions) {
     const command = clean(request).replace(/^\//, '')
     if (command === 'templates' || command === 'new') return menu()
     if (command === 'history') return historyMenu()
+    if (command === 'back') return back()
     if (command === 'components') {
       draft('/')
       select(0)
@@ -661,7 +703,13 @@ export function createConsoleChat(options: ChatOptions) {
       if (current.signal.aborted) return
       let empty = false
       if (answer.source !== undefined || answer.patch !== undefined) {
-        const before = { source: ui.source, prompt, previousPrompt, blocks: ui.frame.blocks.length }
+        const before = {
+          source: ui.source,
+          prompt,
+          previousPrompt,
+          blocks: ui.frame.blocks.length,
+          saved: ui.snapshot(),
+        }
         previousPrompt = prompt
         prompt = shown
         home = false
@@ -679,12 +727,15 @@ export function createConsoleChat(options: ChatOptions) {
         // last screen rather than replace it with an empty one.
         if (!ui.frame.blocks.length && before.blocks) {
           empty = true
-          ui.render(before.source)
+          ui.render(before.source, before.saved)
           prompt = before.prompt
           previousPrompt = before.previousPrompt
-        } else if (ui.source && !ui.errors.length) {
-          history.unshift({ prompt, source: ui.source })
-          history.splice(25)
+        } else {
+          remember(before)
+          if (ui.source && !ui.errors.length) {
+            history.unshift({ prompt, source: ui.source })
+            history.splice(25)
+          }
         }
       }
       settle()
@@ -905,6 +956,19 @@ export function createConsoleChat(options: ChatOptions) {
           event.preventDefault()
           return openPalette()
         }
+        // Alt ← goes back, like a browser.
+        if (
+          active &&
+          !inEditor(event) &&
+          event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          event.key === 'ArrowLeft' &&
+          !editing
+        ) {
+          event.preventDefault()
+          return back()
+        }
         if (
           !active ||
           inEditor(event) ||
@@ -971,6 +1035,10 @@ export function createConsoleChat(options: ChatOptions) {
     pause,
     stop,
     isActive: () => active,
+    /** Return to the previous screen as the person left it. */
+    back,
+    /** Whether there is a screen to go back to. */
+    canGoBack: () => backStack.length > 0,
     /** True once DevTools drew the last screen as a clickable card, false if it did not. */
     isClickable: () => clickable,
     /** The field waiting for a typed value, if any. */

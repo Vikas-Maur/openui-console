@@ -24,11 +24,13 @@ export interface CardActions {
   item(item: ScreenItem & { prompt: string }, index: number): void
   control(control: Control, value?: unknown): void
   edit(control: Control): void
-  command(name: 'templates' | 'history' | 'source' | 'stop' | 'previous' | 'next'): void
+  command(name: 'back' | 'templates' | 'history' | 'source' | 'stop' | 'previous' | 'next'): void
 }
 export interface CardScreen extends Screen {
   items?: (ScreenItem & { prompt: string })[]
   hasHistory: boolean
+  /** A previous screen to go back to. */
+  canGoBack?: boolean
   hasSource: boolean
   home: boolean
   /** The widest the card may be, in CSS pixels. */
@@ -376,6 +378,7 @@ export function card(s: CardScreen, on: CardActions): { view: object } & Paging 
     nav.push(button(chip(text, false, false, undefined, 13), () => on.command(name)))
   if (s.frame.streaming || s.frame.loading) command('stop', 'Stop')
   else {
+    if (s.canGoBack) command('back', '‹ Back')
     if (!s.home) command('templates', 'Templates')
     if (s.hasHistory) command('history', 'History')
     if (s.hasSource && !s.sourceView) command('source', 'Source')
