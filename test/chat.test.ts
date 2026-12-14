@@ -345,6 +345,23 @@ it('says why a pasted program shows nothing', async () => {
   expect(live.svg()).not.toContain('Generated live.')
 })
 
+it('shows a program as an answer that quotes its request and goes back', async () => {
+  const { ui, svg } = setup()
+  ui.start()
+  await ui.ask('compare laptops')
+  await ui.ask('16 GB or more')
+  const laptops = ui.source
+  ui.show('Callout', 'root = Callout("info", "Saved", "Your draft is ready.")')
+  expect(svg()).toContain('Your draft is ready.')
+  expect(svg()).toContain('>Callout<')
+  expect(svg()).not.toContain('compare laptops')
+  ui.back()
+  expect(ui.source).toBe(laptops)
+  expect(ui.state.$pro).toBe(true)
+  await ui.ask('/history')
+  expect(svg()).toContain('>Callout<')
+})
+
 it('paginates long content and navigates to controls outside the first page', async () => {
   const { ui, svg } = setup()
   ui.start()

@@ -137,16 +137,18 @@ const ui = createConsoleChat({
     },
   },
 })
-function run(source: string, slow = false) {
+// Shown as answers, so the screen quotes the request and Back returns to the last one.
+function run(request: string, source: string, slow = false) {
+  if (!slow) return ui.show(request, source)
   ui.stop()
-  return slow ? ui.stream(chunks(source)) : ui.render(source)
+  return ui.stream(chunks(source))
 }
 function demo(name: Example, slow = false) {
   if (!Object.hasOwn(examples, name)) throw Error('Examples: ' + templateNames.join(', '))
-  return run(examples[name], slow)
+  return run(templates[name].prompt, examples[name], slow)
 }
 function component(name: string, slow = false) {
-  return run(componentSource(name), slow)
+  return run(name, componentSource(name), slow)
 }
 function ask(input: string | TemplateStringsArray, ...args: unknown[]) {
   // Typed at the Console prompt, so the Console is open.

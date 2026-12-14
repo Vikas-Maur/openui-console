@@ -565,6 +565,20 @@ export function createConsoleChat(options: ChatOptions) {
     prompt = entry.prompt
     ui.render(entry.source)
   }
+  /** Show a program as the answer to `request` without asking for one. Back returns here. */
+  function show(request: string, source: string) {
+    stop()
+    remember({ source: ui.source, prompt, previousPrompt, saved: ui.snapshot() })
+    reset()
+    previousPrompt = prompt
+    prompt = request
+    ui.render(source)
+    if (ui.source && !ui.errors.length) {
+      history.unshift({ prompt, source: ui.source })
+      history.splice(25)
+    }
+    draw()
+  }
   function draft(value = '', pos = value.length) {
     input = value
     cursor = pos
@@ -1064,6 +1078,7 @@ export function createConsoleChat(options: ChatOptions) {
     },
     attach,
     ask,
+    show,
     menu,
     key,
     insert,
