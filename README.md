@@ -66,6 +66,20 @@ ask`make it a line chart`
 
 The demo answers the six templates, component names and data plots locally, with fictional sample data. Anything else, such as **compare the planets by size and moons**, streams from Gemini on the hosted demo, and follow-ups such as **only the gas giants** edit that program. Offline copies and `npm run dev` have no model and keep the local answer. You can also paste a complete program starting with `root =` into the live prompt. Use sample data only. DevTools keeps command history and may retain logged values.
 
+### Live data with Monid
+
+On the hosted demo, some requests fetch real public data through [Monid](https://monid.ai), a pay-per-call data gateway. Gemini then draws only those rows as a chart and a table. Click **My GitHub PRs** or **Hacker News now** on the start screen, or type one of these:
+
+| Ask for | Monid endpoint | Price per call |
+| --- | --- | --- |
+| `my GitHub PRs`, `merged PRs by torvalds` | `anyapi /github.search_issues` (GitHub search `author:<user> is:pr`) | $0.0024 |
+| `trending rust repos this week` | `anyapi /github.trending_repositories` | $0.0012 |
+| `Hacker News`, `show HN` | `litescrape /hackernews/stories` | $0.00015 |
+| `crypto prices`, `bitcoin vs ethereum in eur` | `crawl4ai /coingecko/markets` | $0.00099 |
+| `weather in Tokyo` | `crawl4ai /open-meteo/forecast` | $0.00095 |
+
+[api/_tools.ts](api/_tools.ts) matches these requests with keyword rules and trims each answer to at most 30 rows of short fields. [api/_monid.ts](api/_monid.ts) makes the call, polls runs that answer 202 and turns failures such as a low balance (402) or a timeout into a short notice instead of an error. To protect the demo's credits, every call carries a `maxCost` that Monid enforces and a 20–25 second timeout. Each server instance starts at most 6 paid calls a minute and 60 an hour, and identical calls share one result for five minutes. Offline copies explain where to try live data.
+
 ### Deploy with a live model
 
 The repository deploys to Vercel as is. [vercel.json](vercel.json) builds the site, and [api/generate.ts](api/generate.ts) streams OpenUI Lang from Gemini. The key stays on the server.
@@ -74,6 +88,8 @@ The repository deploys to Vercel as is. [vercel.json](vercel.json) builds the si
 | --- | --- |
 | `GEMINI_API_KEY` | Required. A Google AI Studio key. Without it, free-form requests keep the local answer. |
 | `GEMINI_MODEL` | Optional. Defaults to `gemini-3.5-flash-lite`, which starts streaming in about a second. If another model is busy, the request falls back to the default once. |
+| `MONID_API_KEY` | Optional. A [Monid API key](https://app.monid.ai/access/api-keys) for live data. Without it, live data requests answer with a short notice. |
+| `MONID_GITHUB_USER` | Optional. The GitHub username for "my GitHub PRs". Without it, ask for "PRs by octocat" with a real username. |
 
 The function sends the OpenUI system prompt from the reference library, plus a short note about the Console, and returns plain text. A test regenerates and checks that prompt.
 

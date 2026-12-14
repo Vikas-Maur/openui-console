@@ -17,6 +17,16 @@ Theme: is it practical to render a real interface inside the browser console? Ho
 
 The renderer runs the OpenUI Lang runtime and draws every update inside the Console. With Chrome's custom formatters on, the screen is real clickable DOM in DevTools. Otherwise it is a picture you drive with number keys, Tab or a Ctrl K action palette. Updates append instead of clearing, so the Console never blanks. The page displays none of the generated UI. Templates run offline with sample programs. Free-form requests on the hosted demo stream live from Gemini.
 
+## Best Use of Monid
+
+Live answers in the Console can use real public data. On the hosted demo, the **My GitHub PRs** tile fetches the author's public pull requests through [Monid](https://monid.ai), and Gemini draws them as a chart of PRs per repository and a table of titles, states and dates. The same path answers **trending rust repos**, **Hacker News**, **crypto prices** and **weather in Tokyo**. Each request is one Monid call that costs between $0.00015 and $0.0024.
+
+- Routing: [api/_tools.ts](../api/_tools.ts) matches requests for live data with keyword rules, so no extra model call is needed. It picks the endpoint and arguments, such as the GitHub user, language or city.
+- Data: [api/_monid.ts](../api/_monid.ts) calls `POST /v1/run` and polls `GET /v1/runs/{id}` when a run answers 202. The rows are trimmed to at most 30 and sent to Gemini as *Data (use only this)*, with instructions to draw a chart and a table from those values only.
+- Failures: a low balance (402), a blocked or too expensive call, a provider error or a timeout becomes a short notice in the Console. Gemini is not called, so it cannot invent data.
+- Credits: every call has a `maxCost` cap and a timeout. Each instance starts at most 6 paid calls a minute and 60 an hour, and identical calls share one cached result for five minutes.
+- Tests: [test/monid.test.ts](../test/monid.test.ts) covers routing, trimming, polling, each failure mode, caching and the rate limit, with Monid mocked.
+
 ## Evidence for judges
 
 - [Spec coverage](../conformance/README.md) includes the 59 pinned OpenUI 1.0 cases and 12 interaction cases. A [separate suite](../test/catalog.test.ts) checks all 82 catalog examples.
