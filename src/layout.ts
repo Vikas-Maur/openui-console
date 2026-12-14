@@ -71,6 +71,14 @@ export const symbol = (name: unknown) => {
   return symbols.find(([pattern]) => pattern.test(key))?.[1] ?? '•'
 }
 
+/** Inline Markdown marks dropped: bold, italics, code and links keep their words. */
+const inline = (text: string) =>
+  text
+    .replace(/\*\*(.+?)\*\*|__(.+?)__/g, '$1$2')
+    .replace(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=[\s.,;:!?)]|$)/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+
 /**
  * Markdown as display lines. Blank lines separate paragraphs, wrapped lines
  * join, list items keep their own line with a bullet, and inline marks drop.
@@ -88,13 +96,7 @@ export function markdown(source: string) {
     }
     const heading = /^#{1,6}\s/.test(text)
     const item = /^([-*+]|\d+[.)])\s/.test(text)
-    const clean = text
-      .replace(/^#{1,6}\s+/, '')
-      .replace(/^[-*+]\s+/, '•  ')
-      .replace(/\*\*(.+?)\*\*|__(.+?)__/g, '$1$2')
-      .replace(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=[\s.,;:!?)]|$)/g, '$1$2')
-      .replace(/`([^`]+)`/g, '$1')
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    const clean = inline(text.replace(/^#{1,6}\s+/, '').replace(/^[-*+]\s+/, '•  '))
     if (open && !heading && !item) parts.at(-1)!.text += ' ' + clean
     else parts.push({ text: clean, heading, gap: gap || (heading && parts.length > 0) })
     gap = false
@@ -297,7 +299,8 @@ export function layout(
         break
       case 'TextContent': {
         const tone = p.size?.includes('large') ? 'metric' : p.size === 'small' ? 'muted' : 'text'
-        line(p.text, tone, tone === 'text' && afterProse())
+        // Models often put Markdown emphasis in plain text. Show the words, not the marks.
+        line(inline(str(p.text)), tone, tone === 'text' && afterProse())
         break
       }
       case 'Text':
