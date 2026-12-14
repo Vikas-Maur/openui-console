@@ -242,7 +242,8 @@ export function card(s: CardScreen, on: CardActions): { view: object } & Paging 
   )
   const content = wide ? toMain : (...items: JsonML[]) => middle.push(...items)
   // Leave room for the panel's padding and the Console's own prompt line.
-  const room = s.height ? Math.max(topHeight + bottomHeight, s.height - 84) : Infinity
+  // Only the Console decides, so typing or a status line never re-pages the answer.
+  const room = s.height ? s.height - 70 : Infinity
   let paging: Paging = { page: 0, pages: 1 }
   if (s.items) items(s, on, content, mainWidth)
   else paging = blocks(s, on, content, wide, mainWidth, room)

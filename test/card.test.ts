@@ -137,3 +137,12 @@ it('never ends a column on a heading, and splits a section taller than the Conso
   expect(columns[0]).not.toContain('Node configuration')
   expect(columns[1]).toContain('Node configuration')
 })
+
+it('pages the same with or without a status line', () => {
+  const frame = { blocks: tall(9), controls: [], streaming: false, loading: false }
+  const quiet = draw({ frame, height: 386 })
+  const noisy = draw({ frame, height: 386, status: 'Generated live with Gemini.' })
+  expect(noisy.pages).toBe(quiet.pages)
+  // Only the post beside the answer follows the conversation's height.
+  expect(JSON.stringify(noisy.answer.slice(3))).toBe(JSON.stringify(quiet.answer.slice(3)))
+})
