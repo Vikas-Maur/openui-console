@@ -616,7 +616,9 @@ export function createConsoleChat(options: ChatOptions) {
       }
       const answer = await response
       if (current.signal.aborted) return
+      let empty = false
       if (answer.source !== undefined || answer.patch !== undefined) {
+        const before = { source: ui.source, prompt, previousPrompt, blocks: ui.frame.blocks.length }
         previousPrompt = prompt
         prompt = shown
         home = false
@@ -628,13 +630,22 @@ export function createConsoleChat(options: ChatOptions) {
         else if (typeof answer.source === 'string') ui.render(answer.source)
         else if (answer.source) await ui.stream(smooth(answer.source, current.signal))
         if (current.signal.aborted) return
-        if (ui.source && !ui.errors.length) {
+        // A model can stop mid-program and leave nothing to draw. Keep the
+        // last screen rather than replace it with an empty one.
+        if (!ui.frame.blocks.length && before.blocks) {
+          empty = true
+          ui.render(before.source)
+          prompt = before.prompt
+          previousPrompt = before.previousPrompt
+        } else if (ui.source && !ui.errors.length) {
           history.unshift({ prompt, source: ui.source })
           history.splice(25)
         }
       }
       settle()
-      status = answer.message ?? ''
+      status = empty
+        ? 'That answer had nothing to show, so the last screen stays. Try asking again.'
+        : (answer.message ?? '')
       // Done, so the final screen can offer hint keys.
       if (job === current) job = undefined
       draw()

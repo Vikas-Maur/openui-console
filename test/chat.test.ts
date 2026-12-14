@@ -497,3 +497,18 @@ it('smooths bursts into whole words without losing text', async () => {
   expect(pieces.length).toBeGreaterThan(3)
   for (const piece of pieces.slice(0, -1)) expect(piece).toMatch(/[\s,)\]]$/)
 })
+
+it('keeps the last screen when a streamed answer stops before anything can be drawn', async () => {
+  const { ui, svg } = setup(async (text) => {
+    if (text === 'first') return { source: 'root = TextContent("Moons per planet")' }
+    async function* broken() {
+      yield 'root = Stack([intro])\nintro = Card([\n  TabItem("jupiter", "'
+    }
+    return { source: broken(), message: 'Generated live.' }
+  })
+  await ui.ask('first')
+  await ui.ask('only the gas giants')
+  expect(ui.frame.blocks).toEqual([{ kind: 'text', tone: 'text', text: 'Moons per planet' }])
+  expect(svg()).toContain('That answer had nothing to show')
+  expect(svg()).toContain('first')
+})
