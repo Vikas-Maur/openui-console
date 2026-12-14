@@ -9,11 +9,11 @@
 | Live demo | https://openui-console.vercel.app (open DevTools on the page) |
 | Repository | https://github.com/Vikas-Maur/openui-console |
 | Install and example | [README](../README.md#install-the-renderer) |
-| Demo recording | [72 seconds, MP4, narrated, with captions](../assets/openui-console.mp4) |
+| Demo recording | [75 seconds, MP4, narrated, with captions](../assets/openui-console.mp4) |
 
 ## What the recording shows
 
-Theme: the dream of generative UI everywhere versus the practice of yet another chat window. The answer is the window every developer already has open. The recording opens Chrome DevTools on the hosted page and clicks a template, which streams in. It changes a filter with no flicker, presses buttons with number keys and opens the Ctrl K palette. It asks Gemini for a planet comparison, edits that program with a follow-up, and fills a booking form with validation. Everything is real Chrome, recorded live. Narration by ElevenLabs.
+Theme: is it practical to render a real interface inside the browser console? Honestly, probably not. The console has no layout and no buttons, and every update clears it. But dreams never start out practical, so we built it anyway, and each objection gets its answer on screen. The recording opens Chrome DevTools on the hosted page and clicks a template, which streams in. It changes a filter with no flicker, presses buttons with number keys and opens the Ctrl K palette. It asks Gemini for a planet comparison, edits that program with a follow-up, and fills a booking form with validation. Everything is real Chrome, recorded live. Narration by ElevenLabs.
 
 The renderer runs the OpenUI Lang runtime and draws every update inside the Console. With Chrome's custom formatters on, the screen is real clickable DOM in DevTools. Otherwise it is a picture you drive with number keys, Tab or a Ctrl K action palette. Updates append instead of clearing, so the Console never blanks. The page displays none of the generated UI. Templates run offline with sample programs. Free-form requests on the hosted demo stream live from Gemini.
 
