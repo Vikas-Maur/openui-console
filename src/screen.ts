@@ -1,4 +1,4 @@
-import { svgDataUrl } from './charts'
+import { chartSize, svgDataUrl } from './charts'
 import { calloutMark, type Frame } from './layout'
 import { choiceMark } from './fields'
 import type { Mode } from './output'
@@ -253,12 +253,16 @@ function rows(s: Screen) {
       add(height + 8, svg)
     } else if (block.kind === 'chart') {
       if (s.mode === 'compact') for (const line of block.lines) lines(line, 53, 14, muted, mono)
-      else
+      else {
+        // As tall as the chart's own proportions, so none is shrunk or padded.
+        const size = chartSize(block.svg)
+        const tall = Math.round(Math.min((inner * size.height) / size.width, 280))
         rows.push({
-          height: 204,
+          height: tall + 17,
           chart: true,
-          svg: `<image y="8" width="${inner}" height="187" href="${svgDataUrl(block.svg)}"/>`,
+          svg: `<image y="8" width="${inner}" height="${tall}" href="${svgDataUrl(block.svg)}"/>`,
         })
+      }
     } else if (block.kind === 'image') {
       if (/^data:image\/(png|jpeg|webp|gif);base64,[a-z\d+/]+=*$/i.test(block.url))
         add(174, `<image y="5" width="${inner}" height="164" href="${block.url}"/>`)

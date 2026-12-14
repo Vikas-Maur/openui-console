@@ -3,8 +3,8 @@
  *
  * `chart(type, props)` turns an OpenUI chart component (either its props record
  * or a full `{ typeName, props }` ElementNode) into:
- *   - `svg`:   standalone, self-contained, script-free SVG markup (480x190, dark
- *              theme) meant to be embedded as a `data:image/svg+xml` background
+ *   - `svg`:   standalone, self-contained, script-free SVG markup (480 wide, 190
+ *              tall unless the chart asks otherwise, dark theme) meant to be embedded as a `data:image/svg+xml` background
  *              in a console `%c` style;
  *   - `lines`: plain unicode text fallback (bars, sparklines, values).
  *
@@ -55,7 +55,8 @@ export function svgDataUrl(svg: string): string {
 export const CHART_WIDTH = 480
 export const CHART_HEIGHT = 190
 const W = CHART_WIDTH
-const H = CHART_HEIGHT
+/** Drawing height. Most charts use CHART_HEIGHT; `chart()` sets it per call and restores it. */
+let H = CHART_HEIGHT
 const PAD = 14
 const CW = 6.1 // approx monospace glyph advance at font-size 10
 const MAX_SVG = 64 * 1024
@@ -87,7 +88,30 @@ const C = {
 }
 const PALETTE = ['#f6f6f6', '#999999', '#c8c8c8', '#626262', '#dedede', '#aeaeae', '#7b7b7b', '#484848']
 const FONT = 'ui-monospace,SFMono-Regular,Menlo,Consolas,Liberation Mono,monospace'
-const color = (i: number): string => PALETTE[((i % PALETTE.length) + PALETTE.length) % PALETTE.length]!
+const cycle = <T>(a: readonly T[], i: number): T => a[((i % a.length) + a.length) % a.length]!
+const color = (i: number): string => cycle(PALETTE, i)
+
+// Greys alone cannot tell many series apart. From the third series on, lines
+// also get a dash pattern, points a marker shape and bars a hatch.
+const DASHES = ['', '', '6 3', '1.5 3', '9 3 2 3', '3 3', '12 4', '2 5']
+type Shape = 'circle' | 'square' | 'triangle' | 'diamond'
+const SHAPES: readonly Shape[] = ['square', 'triangle', 'diamond']
+const HATCH_ANGLES = [45, -45, 0, 90]
+const dash = (i: number): string => {
+  const d = i < 2 ? '' : cycle(DASHES, i)
+  return d ? ` stroke-dasharray="${d}"` : ''
+}
+const shapeOf = (i: number): Shape => (i < 2 ? 'circle' : cycle(SHAPES, i - 2))
+/** Fill for a bar of series `i`; needs `hatches()` in the SVG's defs. */
+const barFill = (i: number): string => (i < 2 ? color(i) : `url(#h${i})`)
+function hatches(count: number): string {
+  let out = ''
+  for (let i = 2; i < count; i++)
+    out +=
+      `<pattern id="h${i}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(${cycle(HATCH_ANGLES, i - 2)})">` +
+      `<rect width="5" height="5" fill="${color(i)}"/><rect width="1.6" height="5" fill="${C.bg}"/></pattern>`
+  return out
+}
 
 /* ------------------------------------------------------------------------ */
 /* Input normalisation                                                       */
@@ -443,6 +467,44 @@ function line(x1: number, y1: number, x2: number, y2: number, stroke: string, ex
 function circle(cx: number, cy: number, r: number, fill: string, extra = ''): string {
   return `<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="${fill}"${extra}/>`
 }
+function polygon(pts: [number, number][], fill: string, extra = ''): string {
+  return `<polygon points="${pts.map(([x, y]) => `${f(x)},${f(y)}`).join(' ')}" fill="${fill}"${extra}/>`
+}
+/** A point of series `i`: a circle, or a square, triangle or diamond from the third series on. */
+function marker(i: number, x: number, y: number, r: number, fill: string, extra = ''): string {
+  switch (shapeOf(i)) {
+    case 'square': {
+      const s = r * 1.75
+      return `<rect x="${f(x - s / 2)}" y="${f(y - s / 2)}" width="${f(s)}" height="${f(s)}" fill="${fill}"${extra}/>`
+    }
+    case 'triangle':
+      return polygon(
+        [
+          [x, y - r * 1.3],
+          [x + r * 1.2, y + r * 0.85],
+          [x - r * 1.2, y + r * 0.85],
+        ],
+        fill,
+        extra,
+      )
+    case 'diamond':
+      return polygon(
+        [
+          [x, y - r * 1.35],
+          [x + r * 1.35, y],
+          [x, y + r * 1.35],
+          [x - r * 1.35, y],
+        ],
+        fill,
+        extra,
+      )
+    default:
+      return circle(x, y, r, fill, extra)
+  }
+}
+
+/** How a legend entry is drawn: a bar swatch, a line with its dash and marker, or a marker. */
+type Mark = 'box' | 'line' | 'dot'
 
 function shell(
   title: string,
@@ -450,6 +512,7 @@ function shell(
   body: string,
   legendItems: string[] = [],
   defs = '',
+  mark: Mark = 'box',
 ): string {
   const titleEnd = PAD + len(title) * 6.6
   const sub = subtitle ? t(titleEnd + 8, 18, truncate(subtitle, 34), { fill: C.faint }) : ''
@@ -461,16 +524,28 @@ function shell(
     `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="10" fill="${C.bg}" stroke="${C.border}"/>` +
     t(PAD, 18, title, { fill: C.text, size: 11, weight: 600 }) +
     sub +
-    legend(legendItems, subEnd + 14) +
+    legend(legendItems, subEnd + 14, mark) +
     body +
     `</svg>`
   )
 }
 
-function legend(names: string[], minX: number): string {
+function swatch(mark: Mark, i: number, x: number, y: number): string {
+  const c = color(i)
+  if (mark === 'line')
+    return (
+      line(x, y, x + 16, y, c, ` stroke-width="2"${dash(i)}`) +
+      marker(i, x + 8, y, 3, c, ` stroke="${C.bg}" stroke-width="1"`)
+    )
+  if (mark === 'dot') return marker(i, x + 4.5, y, 4, c)
+  return rect(x, y - 4.5, 9, 9, barFill(i), 2)
+}
+
+function legend(names: string[], minX: number, mark: Mark = 'box'): string {
   if (names.length < 2 && !(names.length === 1 && names[0])) return ''
-  const items = names.map((n, i) => ({ name: truncate(n || `Series ${i + 1}`, 14), c: color(i) }))
-  const widthOf = (s: string): number => 10 + len(s) * CW + 10
+  const items = names.map((n, i) => ({ name: truncate(n || `Series ${i + 1}`, 14) }))
+  const sw = mark === 'line' ? 16 : 9
+  const widthOf = (s: string): number => sw + 5 + len(s) * CW + 12
   const avail = W - PAD - minX
   let used = 0
   let k = 0
@@ -481,11 +556,11 @@ function legend(names: string[], minX: number): string {
   }
   const hidden = items.length - k
   const plus = hidden ? `+${hidden}` : ''
-  let x = W - PAD - used - (plus ? len(plus) * CW + 4 : 0) + 10
+  let x = W - PAD - used - (plus ? len(plus) * CW + 4 : 0) + 12
   let out = ''
   for (let i = 0; i < k; i++) {
     const it = items[i]!
-    out += circle(x, 15, 3, it.c) + t(x + 7, 18, it.name, { fill: C.muted })
+    out += swatch(mark, i, x, 14.5) + t(x + sw + 5, 18, it.name, { fill: C.muted })
     x += widthOf(it.name)
   }
   if (plus) out += t(W - PAD, 18, plus, { fill: C.faint, anchor: 'end' })
@@ -544,6 +619,9 @@ function axisTitles(p: Rec, fr: Frame): string {
   )
 }
 
+/** Baseline of x tick labels under the plot, clear of the lowest y tick label beside it. */
+const X_LABEL_DY = 15
+
 function yAxis(s: Scale, fr: Frame, Y: (v: number) => number): string {
   let out = ''
   for (const v of s.ticks) {
@@ -559,7 +637,7 @@ function xAxisNumeric(s: Scale, fr: Frame, X: (v: number) => number): string {
   for (const v of s.ticks) {
     const x = X(v)
     out += line(x, fr.y0, x, fr.y1, v === 0 ? C.axis : C.grid)
-    out += t(x, fr.y1 + 12, fmt(v), { anchor: 'middle', fill: C.faint })
+    out += t(x, fr.y1 + X_LABEL_DY, fmt(v), { anchor: 'middle', fill: C.faint })
   }
   return out
 }
@@ -577,7 +655,8 @@ function xCategoryLabels(labels: string[], xs: number[], fr: Frame): string {
   for (let i = 0; i < n; i += stride) {
     const s = truncate(labels[i]!, maxChars)
     const half = (len(s) * CW) / 2
-    out += t(clamp(xs[i]!, PAD + half, W - PAD + 4 - half), fr.y1 + 12, s, {
+    // Never reach left under the y tick labels.
+    out += t(clamp(xs[i]!, Math.max(PAD, fr.x0 - 2) + half, W - PAD + 4 - half), fr.y1 + X_LABEL_DY, s, {
       anchor: 'middle',
       fill: C.faint,
     })
@@ -591,7 +670,7 @@ function cartesianFrame(tickLabels: string[], p: Rec): Frame {
     x0: PAD + (text(p.yLabel) ? 12 : 0) + tickW,
     x1: W - PAD - 2,
     y0: 34,
-    y1: H - (text(p.xLabel) ? 34 : 22),
+    y1: H - (text(p.xLabel) ? 37 : 24),
   }
 }
 
@@ -680,7 +759,7 @@ function entryLines(entries: Entry[], mode: 'share' | 'max' | 'first'): string[]
     const frac = base > 0 && e.value > 0 ? e.value / base : NaN
     return (
       `  ${padEnd(truncate(e.label, lw), lw)}  ${padEnd(blockBar(frac, 16) || '·', 16)} ` +
-      `${padStart(fmt(e.value), 7)}  ${padStart(pct(frac), 6)}`
+      `${padStart(fmt(e.value), 7)}  ${padStart(pct(frac), 6)}${mode === 'max' ? ' of max' : ''}`
     )
   })
   return capLines(rows, 'items')
@@ -740,13 +819,30 @@ function renderCartesian(
   p: Rec,
   cd: CatData,
   variant: string,
+  /** The curve drawn when none is asked for; it goes without saying in the subtitle. */
+  plainCurve = 'natural',
 ): ChartRender {
   const stacked = kind === 'bar' && variant === 'stacked'
   const n = cd.labels.length
   const S = cd.series.length
-  const all = cd.series.flatMap((s) => s.values.filter((v): v is number => v !== null))
-  let min = Math.min(...all)
-  let max = Math.max(...all)
+  // OpenUI stacks areas: each series is drawn on the running total of those before it.
+  const stackedArea = kind === 'area' && S > 1
+  const below: number[][] = []
+  const above: number[][] = []
+  if (stackedArea) {
+    let run = new Array<number>(n).fill(0)
+    for (const s of cd.series) {
+      below.push(run)
+      run = run.map((r, i) => r + (s.values[i] ?? 0))
+      above.push(run)
+    }
+  }
+  const all = stackedArea
+    ? above.flat()
+    : cd.series.flatMap((s) => s.values.filter((v): v is number => v !== null))
+  // Like OpenUI, every value axis starts at zero.
+  let min = Math.min(0, ...all)
+  let max = Math.max(0, ...all)
   if (stacked) {
     min = 0
     max = 0
@@ -760,9 +856,6 @@ function renderCartesian(
       min = Math.min(min, neg)
       max = Math.max(max, pos)
     }
-  } else if (kind !== 'line') {
-    min = Math.min(0, min)
-    max = Math.max(0, max)
   }
   const sc = niceScale(min, max)
   const fr = cartesianFrame(sc.ticks.map(fmt), p)
@@ -773,6 +866,7 @@ function renderCartesian(
   let xs: number[]
 
   if (kind === 'bar') {
+    defs += hatches(S)
     const band = (fr.x1 - fr.x0) / n
     const bw = stacked ? Math.min(band * 0.72, 36) : Math.min((band * 0.68) / S, 54)
     const gw = stacked ? bw : bw * S
@@ -796,7 +890,7 @@ function renderCartesian(
         const yb = Y(b)
         const top = Math.min(ya, yb)
         const h = Math.max(Math.abs(ya - yb), v !== 0 ? 0.8 : 0)
-        body += rect(x, top, bw - gap, h, color(si), Math.min(2, bw / 4))
+        body += rect(x, top, bw - gap, h, barFill(si), Math.min(2, bw / 4))
         if (showVals) {
           const ly = v >= 0 ? top - 5 : top + h + 10
           body += t(cx, clamp(ly, fr.y0 - 2, fr.y1 + 1), fmt(v), {
@@ -813,68 +907,87 @@ function renderCartesian(
     xs = cd.labels.map((_, i) =>
       n === 1 ? (fr.x0 + fr.x1) / 2 : fr.x0 + inset + (i * (fr.x1 - fr.x0 - 2 * inset)) / (n - 1),
     )
-    const curve = variant === 'natural' || variant === 'step' ? variant : 'linear'
+    const curve = variant === 'linear' || variant === 'step' ? variant : 'natural'
     const baseY = Y(y0v)
+    const strokes: string[] = []
+    const marks: string[] = []
     cd.series.forEach((s, si) => {
       const c = color(si)
-      const segments: [number, number][][] = []
-      let cur: [number, number][] = []
+      // Runs of present values, as [x, y of the line, y of the edge below].
+      const segments: [number, number, number][][] = []
+      let cur: [number, number, number][] = []
       s.values.forEach((v, i) => {
         if (v === null) {
           if (cur.length) segments.push(cur)
           cur = []
-        } else cur.push([xs[i]!, Y(v)])
+        } else if (stackedArea) cur.push([xs[i]!, Y(above[si]![i]!), Y(below[si]![i]!)])
+        else cur.push([xs[i]!, Y(v), baseY])
       })
       if (cur.length) segments.push(cur)
+      const top = (seg: [number, number, number][]) => seg.map(([x, y]): [number, number] => [x, y])
       if (kind === 'area') {
         defs +=
           `<linearGradient id="g${si}" x1="0" y1="0" x2="0" y2="1">` +
-          `<stop offset="0" stop-color="${c}" stop-opacity="${S > 1 ? 0.22 : 0.38}"/>` +
-          `<stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient>`
+          `<stop offset="0" stop-color="${c}" stop-opacity="${S > 1 ? 0.3 : 0.38}"/>` +
+          `<stop offset="1" stop-color="${c}" stop-opacity="${S > 1 ? 0.06 : 0}"/></linearGradient>`
         for (const seg of segments) {
           if (seg.length < 2) continue
-          const d = curvePath(seg, curve)
-          body += `<path d="${d}L${f(seg[seg.length - 1]![0])} ${f(baseY)}L${f(seg[0]![0])} ${f(baseY)}Z" fill="url(#g${si})"/>`
+          // Fill only between this line and the edge below it.
+          const edge = seg.map(([x, , y]): [number, number] => [x, y]).reverse()
+          const d = curvePath(top(seg), curve) + 'L' + curvePath(edge, curve).slice(1) + 'Z'
+          body += `<path d="${d}" fill="url(#g${si})"/>`
         }
       }
       for (const seg of segments) {
         if (seg.length > 1)
-          body += `<path d="${curvePath(seg, curve)}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
+          strokes.push(
+            `<path d="${curvePath(top(seg), curve)}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"${dash(si)}/>`,
+          )
       }
-      const pts = segments.flat()
-      if (n <= 24)
-        for (const [x, y] of pts) body += circle(x, y, 2.2, c, ` stroke="${C.bg}" stroke-width="1"`)
+      const pts = segments.flatMap(top)
+      const ring = ` stroke="${C.bg}" stroke-width="1"`
+      if (n <= 24) for (const [x, y] of pts) marks.push(marker(si, x, y, si < 2 ? 2.2 : 2.6, c, ring))
       const last = pts[pts.length - 1]
       if (last) {
-        body += circle(last[0], last[1], 3.4, c, ` stroke="${C.bg}" stroke-width="1.5"`)
+        marks.push(marker(si, last[0], last[1], 3.4, c, ` stroke="${C.bg}" stroke-width="1.5"`))
         if (S === 1) {
           const lv = [...s.values].reverse().find((v) => v !== null) ?? 0
-          body += t(last[0] - 6, clamp(last[1] - 7, fr.y0 + 2, fr.y1 - 2), fmt(lv), {
-            anchor: 'end',
-            fill: C.text,
-            size: 9,
-            weight: 600,
-          })
+          marks.push(
+            t(last[0] - 6, clamp(last[1] - 7, fr.y0 + 2, fr.y1 - 2), fmt(lv), {
+              anchor: 'end',
+              fill: C.text,
+              size: 9,
+              weight: 600,
+            }),
+          )
         }
       }
     })
+    // Lines over every fill, points over every line.
+    body += strokes.join('') + marks.join('')
   }
   body += xCategoryLabels(cd.labels, xs, fr) + axisTitles(p, fr)
   const note = moreNote([cd.moreCats, 'labels'], [cd.moreSeries, 'series'])
-  const sub = [kind === 'bar' ? variant : variant === 'linear' ? '' : variant, note]
-    .filter(Boolean)
-    .join(' · ')
+  const shape =
+    kind === 'bar'
+      ? variant
+      : [stackedArea ? 'stacked' : '', variant === plainCurve ? '' : variant].filter(Boolean).join(', ')
+  const sub = [shape, note].filter(Boolean).join(' · ')
   const svg = shell(
     title,
     sub,
     body,
     S > 1 || cd.series[0]!.name ? cd.series.map((s) => s.name) : [],
     defs,
+    kind === 'bar' ? 'box' : 'line',
   )
   const summary = `${S} series × ${n} labels${note ? ` (${note})` : ''}`
+  const total: Series = { name: 'Σ total', values: above.at(-1) ?? [] }
   const lines = [
-    header(title, kind === 'bar' ? variant : variant === 'linear' ? '' : variant, summary),
-    ...(kind === 'bar' ? barLines(cd, stacked) : seriesLines(cd)),
+    header(title, shape, summary),
+    ...(kind === 'bar'
+      ? barLines(cd, stacked)
+      : seriesLines(stackedArea ? { ...cd, series: [...cd.series, total] } : cd)),
   ]
   return { svg, lines }
 }
@@ -904,7 +1017,7 @@ function renderHBar(title: string, p: Rec, cd: CatData, variant: string): ChartR
     x0: PAD + (text(p.yLabel) ? 12 : 0) + lw,
     x1: W - PAD - (single ? 30 : 8),
     y0: 32,
-    y1: H - (text(p.xLabel) ? 34 : 22),
+    y1: H - (text(p.xLabel) ? 37 : 24),
   }
   const X = (v: number): number => fr.x0 + ((v - sc.lo) / (sc.hi - sc.lo)) * (fr.x1 - fr.x0)
   let body = xAxisNumeric(sc, fr, X)
@@ -934,7 +1047,7 @@ function renderHBar(title: string, p: Rec, cd: CatData, variant: string): ChartR
         y,
         w,
         bh - (!stacked && S > 1 && bh > 4 ? 1 : 0),
-        color(si),
+        barFill(si),
         Math.min(2, bh / 4),
       )
       if (single) {
@@ -949,7 +1062,13 @@ function renderHBar(title: string, p: Rec, cd: CatData, variant: string): ChartR
   body += axisTitles(p, fr)
   const note = moreNote([hidden, 'rows'], [cd.moreSeries, 'series'])
   const sub = [variant, note].filter(Boolean).join(' · ')
-  const svg = shell(title, sub, body, S > 1 || cd.series[0]!.name ? cd.series.map((s) => s.name) : [])
+  const svg = shell(
+    title,
+    sub,
+    body,
+    S > 1 || cd.series[0]!.name ? cd.series.map((s) => s.name) : [],
+    hatches(S),
+  )
   const lines = [
     header(title, variant, `${S} series × ${cd.labels.length + cd.moreCats} labels`),
     ...barLines(cd, stacked),
@@ -962,10 +1081,12 @@ function renderHBar(title: string, p: Rec, cd: CatData, variant: string): ChartR
 /* ------------------------------------------------------------------------ */
 
 function renderRadar(title: string, p: Rec, cd: CatData): ChartRender {
+  // Taller than the other charts, so the web is large enough to read.
+  H = 230
   const n = cd.labels.length
   const cx = W / 2
-  const cy = 110
-  const R = 62
+  const cy = 126
+  const R = 80
   const all = cd.series.flatMap((s) => s.values.filter((v): v is number => v !== null))
   const sc = niceScale(Math.min(0, ...all), Math.max(...all), 4)
   const r = (v: number): number => clamp((v - sc.lo) / (sc.hi - sc.lo), 0, 1) * R
@@ -976,6 +1097,7 @@ function renderRadar(title: string, p: Rec, cd: CatData): ChartRender {
   ]
   const poly = (rads: number[]): string => rads.map((rad, i) => at(i, rad).map(f).join(',')).join(' ')
   let body = ''
+  let ticks = ''
   for (const tick of sc.ticks) {
     if (tick === sc.lo) continue
     const rr = r(tick)
@@ -983,26 +1105,33 @@ function renderRadar(title: string, p: Rec, cd: CatData): ChartRender {
       n >= 3
         ? `<polygon points="${poly(cd.labels.map(() => rr))}" fill="none" stroke="${tick === 0 ? C.axis : C.grid}"/>`
         : circle(cx, cy, rr, 'none', ` stroke="${C.grid}"`)
-    body += t(cx + 3, cy - rr - 2, fmt(tick), { fill: C.faint, size: 7 })
+    // Ring values sit left of the first spoke, clear of the points on it.
+    ticks += t(cx - 7, cy - rr + 3, fmt(tick), { anchor: 'end', fill: C.faint, size: 8 })
   }
   for (let i = 0; i < n; i++) {
     const [x, y] = at(i, R)
     body += line(cx, cy, x, y, C.grid)
     const [lx, ly] = at(i, R + 10)
     const cos = Math.cos(ang(i))
-    body += t(lx, ly + 3 + Math.sin(ang(i)) * 2, truncate(cd.labels[i]!, 12), {
+    body += t(lx, ly + 3 + Math.sin(ang(i)) * 2, truncate(cd.labels[i]!, 14), {
       anchor: cos > 0.3 ? 'start' : cos < -0.3 ? 'end' : 'middle',
       fill: C.muted,
     })
   }
+  body += ticks
+  // OpenUI draws an outline unless asked for a filled area.
+  const filled = p.variant === 'area'
   cd.series.forEach((s, si) => {
     const c = color(si)
     const rads = s.values.map((v) => r(v ?? sc.lo))
-    body += `<polygon points="${poly(rads)}" fill="${c}" fill-opacity="${cd.series.length > 1 ? 0.12 : 0.22}" stroke="${c}" stroke-width="1.6" stroke-linejoin="round"/>`
+    const fill = filled
+      ? `fill="${c}" fill-opacity="${cd.series.length > 1 ? 0.12 : 0.22}"`
+      : 'fill="none"'
+    body += `<polygon points="${poly(rads)}" ${fill} stroke="${c}" stroke-width="2" stroke-linejoin="round"${dash(si)}/>`
     s.values.forEach((v, i) => {
       if (v === null) return
       const [x, y] = at(i, rads[i]!)
-      body += circle(x, y, 2, c)
+      body += marker(si, x, y, si < 2 ? 2.6 : 3, c, ` stroke="${C.bg}" stroke-width="1"`)
     })
   })
   const note = moreNote([cd.moreCats, 'axes'], [cd.moreSeries, 'series'])
@@ -1011,6 +1140,8 @@ function renderRadar(title: string, p: Rec, cd: CatData): ChartRender {
     note,
     body,
     cd.series.length > 1 || cd.series[0]!.name ? cd.series.map((s) => s.name) : [],
+    '',
+    'line',
   )
   const lines = [header(title, '', `${cd.series.length} series × ${n} axes`), ...barLines(cd, false)]
   return { svg, lines }
@@ -1036,16 +1167,19 @@ function entryLegend(
   y0: number,
   w: number,
   colorOffset = 0,
+  /** Show each value's share of `total`. Without it, only the values. */
+  share = true,
 ): string {
   const rowH = Math.min(17, (H - y0 - 10) / Math.max(items.length, 1))
-  const labelChars = Math.floor((w - 16 - 96) / CW)
+  const labelChars = Math.floor((w - 16 - (share ? 96 : 50)) / CW)
   let out = ''
   items.forEach((e, i) => {
     const y = y0 + i * rowH
-    out += rect(x, y - 7, 8, 8, color(i + colorOffset), 2)
-    out += t(x + 14, y, truncate(e.label, labelChars), { fill: C.text })
-    out += t(x + w - 46, y, fmt(e.value), { anchor: 'end', fill: C.text, weight: 600 })
-    out += t(x + w, y, pct(total > 0 ? e.value / total : NaN), { anchor: 'end', fill: C.faint })
+    out += rect(x, y - 8, 10, 10, color(i + colorOffset), 2)
+    out += t(x + 16, y, truncate(e.label, labelChars), { fill: C.text })
+    out += t(x + w - (share ? 46 : 0), y, fmt(e.value), { anchor: 'end', fill: C.text, weight: 600 })
+    if (share)
+      out += t(x + w, y, pct(total > 0 ? e.value / total : NaN), { anchor: 'end', fill: C.faint })
   })
   return out
 }
@@ -1129,9 +1263,11 @@ function renderRadial(title: string, entries: Entry[]): ChartRender {
     if (e.value > 0 && max > 0)
       body += `<path d="${arc(start + Math.max(0.02, (e.value / max) * span))}" stroke="${color(i)}"${cap}/>`
   })
-  body += entryLegend(items, max, 232, 48, W - PAD - 232) // % of max, matching ring length
+  // Rings are scaled to the largest value, so a percentage here would read as
+  // a share of the total. Show the values themselves.
+  body += entryLegend(items, max, 232, 48, W - PAD - 232, 0, false)
   const note = moreNote([entries.length - items.length, 'items'])
-  const svg = shell(title, note, body)
+  const svg = shell(title, [`rings scaled to max ${fmt(max)}`, note].filter(Boolean).join(' · '), body)
   const lines = [
     header(title, '', `${entries.length} items · max ${fmt(max)}`),
     ...entryLines(entries, 'max'),
@@ -1144,8 +1280,12 @@ function renderSingleStacked(title: string, entries: Entry[]): ChartRender {
   const total = items.reduce((s, e) => s + e.value, 0)
   const x0 = PAD + 2
   const x1 = W - PAD - 2
-  const y = 40
+  const y = 34
   const h = 24
+  const half = Math.ceil(items.length / 2)
+  // Only as tall as the bar and its two-column legend.
+  const legendY = 84
+  H = legendY + 10 + 17 * half
   let segs = ''
   let x = x0
   items.forEach((e, i) => {
@@ -1158,10 +1298,9 @@ function renderSingleStacked(title: string, entries: Entry[]): ChartRender {
   })
   const defs = `<clipPath id="ssb"><rect x="${x0}" y="${y}" width="${f(x1 - x0)}" height="${h}" rx="6"/></clipPath>`
   let body = rect(x0, y, x1 - x0, h, C.grid, 6) + `<g clip-path="url(#ssb)">${segs}</g>`
-  const half = Math.ceil(items.length / 2)
   const colW = (x1 - x0 - 24) / 2
-  body += entryLegend(items.slice(0, half), total, x0, 92, colW)
-  body += entryLegend(items.slice(half), total, x0 + colW + 24, 92, colW, half)
+  body += entryLegend(items.slice(0, half), total, x0, legendY, colW)
+  body += entryLegend(items.slice(half), total, x0 + colW + 24, legendY, colW, half)
   const svg = shell(title, `total ${fmt(total)}`, body, [], defs)
   const composite = items
     .map((e, i) =>
@@ -1288,17 +1427,21 @@ function renderScatter(
   const zlo = Math.min(...zs)
   const zhi = Math.max(...zs)
   const radius = (z: number | null): number =>
-    z === null || !zs.length ? 3 : zhi === zlo ? 4 : 2.5 + Math.sqrt((z - zlo) / (zhi - zlo)) * 6
+    z === null || !zs.length || zhi === zlo ? 4 : 2.5 + Math.sqrt((z - zlo) / (zhi - zlo)) * 6
   let body = yAxis(ys, fr, Y)
+  // A grid both ways, like OpenUI; x labels clear of the lowest y tick.
   for (const v of xs.ticks) {
     const x = X(v)
-    if (v === 0 && xs.lo < 0) body += line(x, fr.y0, x, fr.y1, C.axis)
-    body += t(x, fr.y1 + 12, fmt(v), { anchor: 'middle', fill: C.faint })
+    body += line(x, fr.y0, x, fr.y1, v === 0 ? C.axis : C.grid)
+    const s = fmt(v)
+    const half = (len(s) * CW) / 2
+    body += t(Math.max(x, fr.x0 - 2 + half), fr.y1 + X_LABEL_DY, s, { anchor: 'middle', fill: C.faint })
   }
   sets.forEach((s, si) => {
     const c = color(si)
     for (const q of s.points)
-      body += circle(
+      body += marker(
+        si,
         X(q.x),
         Y(q.y),
         radius(q.z),
@@ -1308,7 +1451,14 @@ function renderScatter(
   })
   body += axisTitles(p, fr)
   const note = moreNote([more, 'sets'], [dropped, 'points'])
-  const svg = shell(title, note, body, sets.length > 1 || sets[0]!.name ? sets.map((s) => s.name) : [])
+  const svg = shell(
+    title,
+    note,
+    body,
+    sets.length > 1 || sets[0]!.name ? sets.map((s) => s.name) : [],
+    '',
+    'dot',
+  )
   const nw = Math.min(Math.max(...sets.map((s) => len(s.name))), 14)
   const rows = sets.map((s) => {
     const px = s.points.map((q) => q.x)
@@ -1368,7 +1518,7 @@ function renderHeatmap(title: string, cd: CatData): ChartRender {
   const x0 = PAD + lw
   const x1 = W - PAD
   const y0 = 32
-  const y1 = H - 22
+  const y1 = H - 24
   const cw = (x1 - x0) / nCols
   const ch = (y1 - y0) / rows.length
   let body = ''
@@ -1441,9 +1591,9 @@ function readMini(p: Rec): CatData | undefined {
 /* ------------------------------------------------------------------------ */
 
 const POSITIONAL: Record<string, string[]> = {
-  BarChart: ['labels', 'series', 'variant', 'xLabel', 'yLabel'],
-  LineChart: ['labels', 'series', 'variant', 'xLabel', 'yLabel'],
-  AreaChart: ['labels', 'series', 'variant', 'xLabel', 'yLabel'],
+  BarChart: ['labels', 'series', 'variant', 'xLabel', 'yLabel', 'height'],
+  LineChart: ['labels', 'series', 'variant', 'xLabel', 'yLabel', 'height'],
+  AreaChart: ['labels', 'series', 'variant', 'xLabel', 'yLabel', 'height'],
   HorizontalBarChart: ['labels', 'series', 'variant', 'xLabel', 'yLabel'],
   RadarChart: ['labels', 'series'],
   PieChart: ['labels', 'values', 'variant', 'appearance'],
@@ -1472,6 +1622,16 @@ function canonical(type: unknown): ChartType | undefined {
 const pick = <T extends string>(v: unknown, allowed: readonly T[], dflt: T): T =>
   typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : dflt
 
+/**
+ * Drawing height for a `height` prop in CSS pixels. OpenUI draws charts across
+ * a chat column; the card scales this 480-wide drawing to its own column,
+ * about 640 pixels, so the prop keeps its proportions.
+ */
+function heightFor(v: unknown): number {
+  const h = num(v)
+  return h === null || h <= 0 ? CHART_HEIGHT : Math.round(clamp(h * 0.75, 130, 320))
+}
+
 function render(type: ChartType, p: Rec): ChartRender | undefined {
   switch (type) {
     case 'BarChart':
@@ -1479,9 +1639,11 @@ function render(type: ChartType, p: Rec): ChartRender | undefined {
     case 'AreaChart': {
       const cd = readCategorical(p)
       if (!cd) return undefined
+      H = heightFor(own(p, 'height'))
       if (type === 'BarChart')
         return renderCartesian(type, 'bar', p, cd, pick(p.variant, ['grouped', 'stacked'], 'grouped'))
-      const v = pick(p.variant, ['linear', 'natural', 'step'], 'linear')
+      // OpenUI draws natural curves unless asked otherwise.
+      const v = pick(p.variant, ['linear', 'natural', 'step'], 'natural')
       return renderCartesian(type, type === 'LineChart' ? 'line' : 'area', p, cd, v)
     }
     case 'HorizontalBarChart': {
@@ -1518,7 +1680,7 @@ function render(type: ChartType, p: Rec): ChartRender | undefined {
       if (!cd) return undefined
       const kind = type === 'MiniBarChart' ? 'bar' : type === 'MiniAreaChart' ? 'area' : 'line'
       const v = kind === 'bar' ? 'grouped' : pick(p.variant, ['linear', 'natural', 'step'], 'linear')
-      const out = renderCartesian(type, kind, p, cd, v)
+      const out = renderCartesian(type, kind, p, cd, v, 'linear')
       out.lines[0] = header(type, '', `${cd.labels.length} points`)
       return out
     }
@@ -1551,5 +1713,15 @@ export function chart(type: string, props: Record<string, any>): ChartRender | u
     return out
   } catch {
     return undefined
+  } finally {
+    H = CHART_HEIGHT
   }
+}
+
+/** The size a chart's SVG is drawn at, read from its root element. */
+export function chartSize(svg: string): { width: number; height: number } {
+  const m = /^<svg\b[^>]*?\swidth="(\d+(?:\.\d+)?)"\s+height="(\d+(?:\.\d+)?)"/.exec(svg)
+  const width = m ? Number(m[1]) : CHART_WIDTH
+  const height = m ? Number(m[2]) : CHART_HEIGHT
+  return width > 0 && height > 0 ? { width, height } : { width: CHART_WIDTH, height: CHART_HEIGHT }
 }

@@ -1,4 +1,4 @@
-import { svgDataUrl } from './charts'
+import { chartSize, svgDataUrl } from './charts'
 import { formattable, type JsonML } from './formatters'
 import {
   calloutMark,
@@ -900,13 +900,20 @@ function blocks(
         // Fit the chart to its column and leave room for the rest of the
         // screen in the visible height. DevTools reports neither to the page.
         const cap = wide ? 'calc(100vh - 190px)' : 'calc(100vh - 430px)'
+        // Each chart has its own proportions (a `height` prop, a radar).
+        const size = chartSize(block.svg)
+        const ratio = size.height / size.width
+        // With a known visible height, the whole chart, its margins and a
+        // heading above it fit, so its bottom (x labels) is never cut off.
+        const fit = Number.isFinite(room) ? Math.max(110, room - 60) : wide ? 256 : 360
+        const tall = (w: number) => Math.round(Math.max(110, Math.min(w * ratio, fit)))
         put(
           'chart',
-          (w) => Math.max(110, Math.min(w * 0.4, wide ? 256 : 360)) + 16,
+          (w) => tall(w) + 16,
           (w, column) => [
             'div',
             {
-              style: `margin:8px 0;padding-top:max(110px, min(${Math.round(w * 0.4)}px, ${cap}));background:url("${svgDataUrl(block.svg)}") center / contain no-repeat`,
+              style: `margin:8px 0;padding-top:max(110px, min(${Math.round(w * ratio)}px, ${Number.isFinite(room) ? `${tall(w)}px, ` : ''}${cap}));background:url("${svgDataUrl(block.svg)}") center / contain no-repeat`,
             },
             column ? strut(w) : '',
           ],
@@ -928,10 +935,23 @@ function blocks(
         (sum, c) => sum + 27 + 8.5 * Math.max(c.length, ...rows.map((r) => String(r[c] ?? '').length)),
         0,
       )
-      const cell = (value: unknown, head: boolean, wrap: boolean): JsonML => [
+      // Numbers line up on the right, under a header aligned the same way.
+      const numeric = new Set(
+        columns.filter(
+          (c) =>
+            rows.some((r) => typeof r[c] === 'number') &&
+            rows.every((r) => r[c] === '' || typeof r[c] === 'number'),
+        ),
+      )
+      const cell = (
+        value: unknown,
+        head: boolean,
+        wrap: boolean,
+        right = typeof value === 'number',
+      ): JsonML => [
         'td',
         {
-          style: `padding:${wrap ? '6px 10px 6px 8px' : '7px 16px 7px 11px'};border-bottom:1px solid #2a2a2a;font:${head ? 600 : 400} ${wrap ? 13 : 14}px ${mono};white-space:${wrap ? 'normal' : 'nowrap'};${head ? `color:${muted};background:#252525` : 'background:#181818'}`,
+          style: `padding:${wrap ? '6px 10px 6px 8px' : '7px 16px 7px 11px'};border-bottom:1px solid #2a2a2a;font:${head ? 600 : 400} ${wrap ? 13 : 14}px ${mono};white-space:${wrap ? 'normal' : 'nowrap'};${head ? `color:${muted};background:#252525` : 'background:#181818'}${right ? ';text-align:right' : ''}`,
         },
         String(value ?? ''),
       ]
@@ -943,7 +963,7 @@ function blocks(
           return [
             'table',
             { style: 'border-collapse:collapse;margin:8px 0' },
-            ['tr', {}, ...columns.map((c) => cell(c, true, wrap))],
+            ['tr', {}, ...columns.map((c) => cell(c, true, wrap, numeric.has(c)))],
             ...rows.map((r): JsonML => ['tr', {}, ...columns.map((c) => cell(r[c], false, wrap))]),
           ]
         },

@@ -449,23 +449,37 @@ export function layout(
       key = 'draft:' + name
     const data = list(local.get(key) ?? view.getFieldValue(name, name) ?? p.data)
     const cols = list(p.columns)
-    table(cols.map((c, i) => ({ label: c.header || c.key, data: data.map((r) => r?.values?.[i]) })))
+    // A select cell shows its option's label, not the stored value.
+    const options = (col: any): any[] => (col?.type === 'select' ? list(col.options) : [])
+    const shown = (col: any, value: unknown) =>
+      options(col).find((o) => o?.value === value)?.label ?? value
+    table(
+      cols.map((c, i) => ({
+        label: c.header || c.key,
+        data: data.map((r) => shown(c, r?.values?.[i])),
+      })),
+    )
     for (const [i, row] of data.entries())
       for (const [j, col] of cols.entries()) {
-        const id = [name, row.id ?? i, col.key ?? j].join('.')
-        const value = row.values?.[j]
+        // Named for a person, by column and row: "Quantity · a".
+        const id = [str(col.header || col.key) || 'Column ' + (j + 1), str(row?.id ?? i + 1)].join(' · ')
+        const value = row?.values?.[j]
+        const choices = options(col)
         const edit: Field = {
           name: id,
           value,
-          display: words(id, value),
+          display: str(shown(col, value)),
+          options: choices.length ? choices.map((o) => str(o?.label ?? o?.value)) : undefined,
           validate: () => undefined,
           set(next) {
             if (col.type === 'number' && !Number.isFinite(Number(next)))
               throw new Error('Enter a number')
-            if (col.type === 'select' && !list(col.options).some((o) => o.value === next))
-              throw new Error('Choose a listed value')
+            // A select takes an option's value or its label.
+            const option =
+              choices.find((o) => o?.value === next) ?? choices.find((o) => o?.label === next)
+            if (col.type === 'select' && !option) throw new Error('Choose a listed value')
             const copy = structuredClone(data)
-            copy[i].values[j] = col.type === 'number' ? Number(next) : str(next)
+            copy[i].values[j] = col.type === 'number' ? Number(next) : option ? option.value : str(next)
             local.set(key, copy)
           },
         }
