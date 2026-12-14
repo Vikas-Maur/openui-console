@@ -362,6 +362,37 @@ it('shows a program as an answer that quotes its request and goes back', async (
   expect(svg()).toContain('>Callout<')
 })
 
+it('goes back to the screen a request started from while it streams', async () => {
+  let resume!: () => void
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  const { ui, svg } = setup(async (text) => {
+    if (text !== 'planets') return replyFor(text, '')
+    return {
+      source: (async function* () {
+        yield 'root = Card([title])\ntitle = TextContent("Planet comparison")\n'
+        await gate
+      })(),
+    }
+  })
+  ui.start()
+  await ui.ask('site traffic')
+  await ui.ask('compare laptops')
+  const laptops = ui.source
+  for (const press of [() => ui.back(), () => ui.ask('/back')]) {
+    void ui.ask('planets')
+    await vi.waitFor(() => expect(svg()).toContain('Planet comparison'))
+    await press()
+    expect(ui.source).toBe(laptops)
+    expect(ui.canGoBack()).toBe(true)
+  }
+  resume()
+  // Back from a finished screen still steps back, and clears what was typed.
+  await ui.ask('/back')
+  expect(ui.source).toContain('Site traffic')
+})
+
 it('paginates long content and navigates to controls outside the first page', async () => {
   const { ui, svg } = setup()
   ui.start()

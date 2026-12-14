@@ -537,6 +537,8 @@ export function createConsoleChat(options: ChatOptions) {
   }
   /** Return to the screen before this answer, as the person left it. */
   function back() {
+    // A request on its way has not replaced this screen yet. Cancel it instead.
+    if (busy()) return stop()
     const screen = backStack.pop()
     if (!screen) {
       status = 'Nothing to go back to yet.'
@@ -661,12 +663,15 @@ export function createConsoleChat(options: ChatOptions) {
       options.clear()
       frames = 0
     }
+    const command = clean(request).replace(/^\//, '')
+    if (command === 'back') {
+      if (!busy()) reset()
+      return back()
+    }
     stop()
     reset()
-    const command = clean(request).replace(/^\//, '')
     if (command === 'templates' || command === 'new') return menu()
     if (command === 'history') return historyMenu()
-    if (command === 'back') return back()
     if (command === 'components') {
       draft('/')
       select(0)
