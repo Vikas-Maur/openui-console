@@ -67,7 +67,10 @@ async function generate(prompt: string, previous: string, signal: AbortSignal) {
     return { message: (await response.text().catch(() => '')) || 'The model request failed.' }
   return { message: 'Generated live with Gemini.', source: openui(response.body) }
 }
+let typedInConsole = false,
+  stateReady = false
 const ui = createConsoleChat({
+  onDraw: () => stateReady && showState(),
   // Only used to release old frames now and then. Updates never clear.
   clear: () => console.clear(),
   // Chrome does not publish the console's dimensions. A large height gap
@@ -81,6 +84,9 @@ const ui = createConsoleChat({
     return {
       landscape,
       width: landscape ? window.innerWidth - 40 : side > 300 ? side - 60 : undefined,
+      // The browser's toolbars and DevTools' own tabs take about 145 pixels
+      // of the height the page lost. The rest is the Console.
+      height: landscape ? gap - 145 : undefined,
       maxWidth: landscape
         ? Math.min(window.innerWidth - 60, 1500, Math.max(980, (gap - 210) * 5.5))
         : Math.min(620, Math.max(380, (window.innerHeight - 104) * 0.72)),
@@ -135,6 +141,8 @@ function component(name: string, slow = false) {
   return run(componentSource(name), slow)
 }
 function ask(input: string | TemplateStringsArray, ...args: unknown[]) {
+  // Typed at the Console prompt, so the Console is open.
+  typedInConsole = true
   return ui.ask(typeof input === 'string' ? input : String.raw(input, ...args))
 }
 
@@ -152,4 +160,73 @@ window.addEventListener('resize', () => {
   clearTimeout(resizeTimer)
   resizeTimer = window.setTimeout(() => ui.resize(), 160)
 })
+// The page says whether the Console is open and whether typing reaches it.
+// No browser reports DevTools directly, so several signals are combined:
+// - Custom formatters run only while DevTools shows the Console, so a screen
+//   drawn as a clickable card proves it is open, docked or not, and a screen
+//   it skipped means it is closed or on another panel.
+// - A docked DevTools takes a large slice of the window.
+// - Its shortcuts pressed on the page, or a command typed at the Console prompt.
+const heading = document.querySelector('h1')!
+const keysHint = document.querySelector<HTMLElement>('.keys')!
+const note = document.querySelector<HTMLElement>('.state')!
+const closedHeading = heading.innerHTML
+let formatters = false,
+  shortcut = false,
+  wasDocked = false,
+  shown = ''
+function docked() {
+  return window.outerWidth - window.innerWidth > 160 || window.outerHeight - window.innerHeight > 220
+}
+function consoleState(): 'closed' | 'other' | 'open' {
+  const clickable = ui.isClickable()
+  if (clickable === true) formatters = true
+  const side = docked()
+  // Closing a docked DevTools gives the space back. Forget the shortcut.
+  if (wasDocked && !side) shortcut = typedInConsole = false
+  wasDocked = side
+  if (clickable === true) return 'open'
+  // Formatters worked before, so DevTools skipped the last screen.
+  if (formatters && clickable === false) return side ? 'other' : 'closed'
+  return side || shortcut || typedInConsole ? 'open' : 'closed'
+}
+function showState() {
+  const state = consoleState()
+  const active = ui.isActive()
+  const key = state + active
+  if (key === shown) return
+  shown = key
+  document.body.dataset.console = state === 'open' ? (active ? 'typing' : 'open') : state
+  keysHint.hidden = state !== 'closed'
+  note.hidden = state === 'closed'
+  if (state === 'closed') heading.innerHTML = closedHeading
+  else if (state === 'other') {
+    heading.innerHTML = 'Open the<br /><em>Console tab</em>'
+    note.textContent = 'DevTools is open on another panel. The screen draws in the Console.'
+  } else if (active) {
+    heading.innerHTML = 'Keyboard<br /><em>on</em>'
+    note.textContent = 'Type here and it shows in the Console. Esc pauses.'
+  } else {
+    heading.innerHTML = 'Click here<br /><em>to type</em>'
+    note.textContent = 'The Console is open. Click anywhere on this page and your keys go to it.'
+  }
+}
+window.addEventListener(
+  'keydown',
+  (event) => {
+    const key = event.key.toLowerCase()
+    if (
+      event.key === 'F12' ||
+      ((event.ctrlKey || event.metaKey) && (event.shiftKey || event.altKey) && 'ijc'.includes(key))
+    ) {
+      shortcut = true
+      setTimeout(showState, 400)
+    }
+  },
+  true,
+)
+for (const type of ['focus', 'blur', 'resize', 'visibilitychange'])
+  window.addEventListener(type, () => setTimeout(showState, 0))
+setInterval(showState, 1000)
+stateReady = true
 ui.menu()

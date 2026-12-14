@@ -24,9 +24,16 @@ export interface ChatOptions extends Omit<Options, 'interactive' | 'frameOnly' |
   clickable?: boolean
   /**
    * Layout hints. `maxWidth` sizes the picture. `width` is the best guess at
-   * the Console's message column, which sizes the clickable card.
+   * the Console's message column, which sizes the clickable card. `height` is
+   * the best guess at the Console's visible height. A clickable answer taller
+   * than that gets pages, so every button stays in view.
    */
-  viewport?: () => { landscape: boolean; maxWidth: number; width?: number }
+  viewport?: () => { landscape: boolean; maxWidth: number; width?: number; height?: number }
+  /**
+   * Called after every screen. Read `isActive()` and `isClickable()` to show
+   * the page's own state, such as whether typing reaches the Console.
+   */
+  onDraw?: () => void
 }
 const clean = (s: string) =>
   s
@@ -307,6 +314,10 @@ export function createConsoleChat(options: ChatOptions) {
     return Object.fromEntries(list.map((t, i) => [t.id, hintKey(i, list.length)]))
   }
   function draw(force = false) {
+    paint(force)
+    options.onDraw?.()
+  }
+  function paint(force: boolean) {
     clearTimeout(typing)
     typing = undefined
     clearTimeout(streamTimer)
@@ -341,6 +352,7 @@ export function createConsoleChat(options: ChatOptions) {
       landscape,
       maxWidth,
       width: column,
+      height,
     } = options.viewport?.() ?? { landscape: false, maxWidth: 620 }
     const visibleInput = editing?.field?.sensitive ? '•'.repeat(input.length) : input
     const state = {
@@ -364,17 +376,21 @@ export function createConsoleChat(options: ChatOptions) {
       pendingHint,
     }
     const picture = screen({ ...state, clickHint: canClick && clickable !== true })
-    page = picture.index
-    pageCount = picture.pages
-    const signature = ui.displayMode + maxWidth + '/' + column + picture.svg
+    // The clickable card has its own pages. It sets them once it is drawn.
+    if (clickable !== true) {
+      page = picture.index
+      pageCount = picture.pages
+    }
+    const signature = ui.displayMode + maxWidth + '/' + column + '/' + height + '/' + page + picture.svg
     if (!force && last === signature) return
     last = signature
     frames++
     if (ui.displayMode !== 'compact' && canClick && (clickable !== false || probe)) {
       probe = false
-      const view = card(
+      const drawn = card(
         {
           ...state,
+          height,
           items,
           home: items !== undefined && items === templates,
           hasHistory: history.length > 0,
@@ -388,14 +404,20 @@ export function createConsoleChat(options: ChatOptions) {
       )
       logging = true
       try {
-        out.log('%c ', cardSpacer, view)
+        out.log('%c ', cardSpacer, drawn.view)
       } finally {
         logging = false
       }
       // Chrome calls the formatter while logging. Without it, the object is a
       // stray `{}`, which the picture's own spacer pushes out of view.
-      clickable = wasFormatted(view)
-      if (clickable) return
+      clickable = wasFormatted(drawn.view)
+      if (clickable) {
+        page = drawn.page
+        pageCount = drawn.pages
+        return
+      }
+      page = picture.index
+      pageCount = picture.pages
     }
     if (ui.displayMode === 'compact') {
       const lines = [title || prompt]
@@ -454,7 +476,11 @@ export function createConsoleChat(options: ChatOptions) {
     command(name) {
       if (name === 'stop') return stop()
       if (busy()) return
-      if (name === 'templates') menu()
+      if (name === 'previous' || name === 'next') {
+        select()
+        page = Math.max(0, Math.min(pageCount - 1, page + (name === 'next' ? 1 : -1)))
+        draw()
+      } else if (name === 'templates') menu()
       else if (name === 'history') historyMenu()
       else void ask('/source').catch(error)
     },
@@ -630,6 +656,8 @@ export function createConsoleChat(options: ChatOptions) {
         else if (typeof answer.source === 'string') ui.render(answer.source)
         else if (answer.source) await ui.stream(smooth(answer.source, current.signal))
         if (current.signal.aborted) return
+        // A stream shows its newest page as it arrives. Read it from the start.
+        page = 0
         // A model can stop mid-program and leave nothing to draw. Keep the
         // last screen rather than replace it with an empty one.
         if (!ui.frame.blocks.length && before.blocks) {
@@ -919,5 +947,7 @@ export function createConsoleChat(options: ChatOptions) {
     pause,
     stop,
     isActive: () => active,
+    /** True once DevTools drew the last screen as a clickable card, false if it did not. */
+    isClickable: () => clickable,
   })
 }

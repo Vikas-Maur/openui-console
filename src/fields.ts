@@ -12,6 +12,10 @@ import {
 } from '@openuidev/lang-core'
 import type { RendererView } from '@openuidev/lang-core/runtime'
 
+/** The mark before a choice: a box for toggles, a check for a selected option. */
+export const choiceMark = (c: { selected: boolean; toggle?: boolean }) =>
+  c.toggle ? (c.selected ? '☑ ' : '☐ ') : c.selected ? '✓ ' : ''
+
 export interface Field {
   name: string
   display: string
@@ -19,7 +23,7 @@ export interface Field {
   options?: string[]
   value: unknown
   /** Direct choices for mouse input, shared by DevTools and the playground. */
-  readonly choices?: { label: string; selected: boolean; value: unknown }[]
+  readonly choices?: { label: string; selected: boolean; value: unknown; toggle?: boolean }[]
   readonly slider?: { min: number; max: number; step: number }
   set(value: unknown): void
   validate(): string | undefined
@@ -544,6 +548,7 @@ function toggleField(props: Props, type: string, b: Base): Field {
         label: i.label,
         selected: agg[i.key]!,
         value: { [i.key]: !agg[i.key] },
+        toggle: true,
       }))
     },
     get display() {

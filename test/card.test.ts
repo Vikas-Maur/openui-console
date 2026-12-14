@@ -35,9 +35,8 @@ function draw(change: Partial<CardScreen>) {
     ...change,
   }
   const noop = () => {}
-  const panel = registry[0].header(
-    card(screen, { item: noop, control: noop, edit: noop, command: noop }),
-  )!
+  const drawn = card(screen, { item: noop, control: noop, edit: noop, command: noop })
+  const panel = registry[0].header(drawn.view)!
   // Expand nested objects so the test reads the whole tree.
   const expand = (node: JsonML | string): JsonML | string =>
     typeof node === 'string'
@@ -46,11 +45,14 @@ function draw(change: Partial<CardScreen>) {
         ? expand(registry[0].header(node[1].object as object)!)
         : [node[0], node[1], ...(node.slice(2) as (JsonML | string)[]).map(expand)]
   const tree = expand(panel) as JsonML
-  const [answer, side] = tree.slice(-2) as JsonML[]
-  const height = Number(String(side[1].style).match(/margin-top:-(\d+)px/)![1])
+  const [top, answer, bottom] = tree.slice(-3) as JsonML[]
+  const pull = (node: JsonML, side: string) =>
+    Number(String(node[1].style).match(new RegExp(`margin-${side}:-(\\d+)px`))![1])
+  const height = pull(top, 'bottom') + pull(bottom, 'top')
+  const side: JsonML = ['div', {}, top, bottom]
   const text = (node: JsonML | string): string =>
     typeof node === 'string' ? node : (node.slice(2) as (JsonML | string)[]).map(text).join('')
-  return { answer, side, height, composer: text(side).match(/›  (.*?)↑/)![1], text }
+  return { answer, side, height, composer: text(side).match(/›  (.*?)↑/)![1], text, ...drawn }
 }
 
 it('keeps the conversation column one height while the prompt and the input grow', () => {
@@ -76,4 +78,62 @@ it('starts the answer at the top beside a post as tall as the conversation', () 
   expect(answer[1].style).toContain('margin-left:476px')
   const [post] = answer.slice(2) as JsonML[]
   expect(JSON.stringify(post)).toContain(`padding-top:${height - 1}px`)
+})
+
+const tall = (n: number) =>
+  Array.from({ length: n }, (_, i): CardScreen['frame']['blocks'][number] => ({
+    kind: 'text',
+    tone: 'text',
+    text: `Paragraph ${i} `.repeat(12),
+  }))
+
+it('pages an answer taller than the Console, and follows the stream to its end', () => {
+  const blocks = [{ kind: 'text', tone: 'heading', text: 'Trend' } as const, ...tall(30)]
+  const frame = { blocks, controls: [], streaming: false, loading: false }
+  const first = draw({ frame, height: 386 })
+  expect(first.pages).toBeGreaterThan(1)
+  expect(first.page).toBe(0)
+  expect(first.text(first.answer)).toContain('Next ›')
+  expect(first.text(first.answer)).not.toContain('Previous')
+  const streaming = draw({ frame: { ...frame, streaming: true }, height: 386 })
+  expect(streaming.page).toBe(streaming.pages - 1)
+  // Without a known height, nothing is paged.
+  expect(draw({ frame }).pages).toBe(1)
+})
+
+it('keeps a heading with the chart after it, in the order written', () => {
+  const frame = {
+    blocks: [
+      ...tall(2),
+      { kind: 'text', tone: 'heading', text: 'CPU Utilization Trend' } as const,
+      { kind: 'chart' as const, svg: '<svg/>', lines: [] },
+      ...tall(6),
+    ],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const { answer, text } = draw({ frame, height: 386 })
+  const order = JSON.stringify(answer)
+  expect(order.indexOf('CPU Utilization Trend')).toBeLessThan(order.indexOf('data:image/svg'))
+  expect(order.indexOf('Paragraph 1')).toBeLessThan(order.indexOf('CPU Utilization Trend'))
+  expect(text(answer)).toContain('CPU Utilization Trend')
+})
+
+it('never ends a column on a heading, and splits a section taller than the Console', () => {
+  const frame = {
+    blocks: [
+      ...tall(3),
+      { kind: 'text', tone: 'heading', text: 'Node configuration' } as const,
+      ...tall(12),
+    ],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const { answer } = draw({ frame, height: 386 })
+  const columns = JSON.stringify(answer).split('margin-left:30px')
+  // The heading opens the second column rather than closing the first.
+  expect(columns[0]).not.toContain('Node configuration')
+  expect(columns[1]).toContain('Node configuration')
 })

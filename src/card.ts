@@ -1,6 +1,7 @@
 import { svgDataUrl } from './charts'
 import { formattable, type JsonML } from './formatters'
 import type { Control } from './layout'
+import { choiceMark } from './fields'
 import { clip, glyph, keyboardHint, listStart, spacer, type Screen, type ScreenItem } from './screen'
 
 // The clickable version of the screen, drawn to match the picture. Chrome draws
@@ -14,7 +15,7 @@ export interface CardActions {
   item(item: ScreenItem & { prompt: string }, index: number): void
   control(control: Control, value?: unknown): void
   edit(control: Control): void
-  command(name: 'templates' | 'history' | 'source' | 'stop'): void
+  command(name: 'templates' | 'history' | 'source' | 'stop' | 'previous' | 'next'): void
 }
 export interface CardScreen extends Screen {
   items?: (ScreenItem & { prompt: string })[]
@@ -23,6 +24,8 @@ export interface CardScreen extends Screen {
   home: boolean
   /** The widest the card may be, in CSS pixels. */
   maxWidth: number
+  /** A guess at the Console's visible height. A taller answer gets pages. */
+  height?: number
 }
 
 const white = '#f7f7f6',
@@ -49,11 +52,6 @@ const logo = svg(
   29,
   26,
   `<rect width="29" height="26" rx="6" fill="${white}"/><path d="M6 7l6 6-6 6M15 18H22" fill="none" stroke="${ink}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>`,
-)
-const pointer = svg(
-  20,
-  26,
-  `<path d="M2 2l11 25 3.5-10.5 10.5-3.5z" transform="scale(.8) translate(2 1)" fill="none" stroke="${white}" stroke-width="2" stroke-linejoin="round"/>`,
 )
 // An empty block of a given width. Tables and DevTools' inline-flex widgets
 // shrink to their content, so this sets the smallest width they can take.
@@ -83,7 +81,14 @@ const keyBadge = (key: string | undefined, on: boolean): JsonML | string =>
 // as a small marker. A click anywhere on the button still opens it.
 const cover = 'margin-left:-17px'
 const blockCover = 'margin:-18px 10px 10px -13px'
-function chip(label: string, on: boolean, selected = false, key?: string, size = 14): JsonML {
+function chip(
+  label: string,
+  on: boolean,
+  selected = false,
+  key?: string,
+  size = 14,
+  mark = selected ? '✓  ' : '',
+): JsonML {
   const colors = on
     ? `background:${white};color:${ink};border:1px solid ${white}`
     : `background:#1c1c1c;color:${white};border:1px solid ${selected ? '#999999' : edge}`
@@ -93,7 +98,7 @@ function chip(label: string, on: boolean, selected = false, key?: string, size =
       style: `${colors};border-radius:8px;padding:7px 14px 7px 23px;font:550 ${size}px ${sans};white-space:nowrap;${cover}`,
     },
     keyBadge(key, on),
-    (selected ? '✓  ' : '') + label,
+    mark + label,
   ]
 }
 const button = (header: JsonML, run: () => void): JsonML => [
@@ -107,7 +112,7 @@ const row = (...children: (string | JsonML)[]): JsonML => [
 ]
 type Add = (...items: JsonML[]) => void
 
-export function card(s: CardScreen, on: CardActions): object {
+export function card(s: CardScreen, on: CardActions): { view: object } & Paging {
   const wide = s.landscape && s.mode !== 'compact'
   const width = Math.round(Math.max(360, s.maxWidth))
   const panel: JsonML = [
@@ -117,14 +122,23 @@ export function card(s: CardScreen, on: CardActions): object {
       style: `background:${ink};color:${white};border:1px solid ${edge};border-radius:14px;padding:16px 20px 16px;margin-right:max(0px, calc(100% - ${width}px));font:15px ${sans};line-height:1.45`,
     },
   ]
-  const side: JsonML[] = []
+  // The conversation: a header and the request on top, the answer in the
+  // middle of a narrow dock, and the composer at the bottom. In a wide dock
+  // every line has a fixed height and never wraps, so both heights are known
+  // and the answer can sit beside them.
+  const top: JsonML[] = [],
+    middle: JsonML[] = [],
+    bottom: JsonML[] = []
   const main: JsonML[] = []
-  // The conversation's height, known exactly in a wide dock. Every line there
-  // has a fixed height and never wraps, so the answer can line up beside it.
-  let sideHeight = 0
+  let topHeight = 0,
+    bottomHeight = 0
   const toSide = (item: JsonML, height = 0) => {
-    side.push(item)
-    sideHeight += height
+    top.push(item)
+    topHeight += height
+  }
+  const toBottom = (item: JsonML, height = 0) => {
+    bottom.push(item)
+    bottomHeight += height
   }
   const toMain: Add = (...items) => main.push(...items)
   const one = wide ? ';white-space:nowrap' : ''
@@ -191,12 +205,9 @@ export function card(s: CardScreen, on: CardActions): object {
   // Panel padding and border, the gap after the conversation and the divider,
   // less a margin because the Console's true width is a guess.
   const mainWidth = wide ? width - 42 - sideWidth - 67 - 16 : width - 42
-  const content = wide ? toMain : (...items: JsonML[]) => items.forEach((item) => toSide(item))
-  if (s.items) items(s, on, content, mainWidth)
-  else blocks(s, on, content, wide, mainWidth)
   if (s.status) {
     const status = wide ? split(s.status, [58, 58]) : [s.status]
-    toSide(
+    toBottom(
       [
         'div',
         { style: `color:#dedede;padding-top:8px;line-height:22px${one}` },
@@ -218,10 +229,10 @@ export function card(s: CardScreen, on: CardActions): object {
   if (nav.length) {
     const r = row(...nav)
     r[1] = { style: (r[1].style as string) + one }
-    toSide(r, 50)
+    toBottom(r, 50)
   }
-  toSide(composer(s), s.active ? 74 : s.input ? 64 : 44)
-  toSide(
+  toBottom(composer(s), 74)
+  toBottom(
     [
       'div',
       { style: `color:${muted};font:13px ${mono};padding-top:10px;line-height:19px${one}` },
@@ -229,9 +240,15 @@ export function card(s: CardScreen, on: CardActions): object {
     ],
     29,
   )
-  if (!wide) panel.push(...side)
-  else panel.push(...columns(sideWidth, side, sideHeight, main))
-  return formattable(panel)
+  const content = wide ? toMain : (...items: JsonML[]) => middle.push(...items)
+  // Leave room for the panel's padding and the Console's own prompt line.
+  const room = s.height ? Math.max(topHeight + bottomHeight, s.height - 84) : Infinity
+  let paging: Paging = { page: 0, pages: 1 }
+  if (s.items) items(s, on, content, mainWidth)
+  else paging = blocks(s, on, content, wide, mainWidth, room)
+  if (!wide) panel.push(...top, ...middle, ...bottom)
+  else panel.push(...columns(sideWidth, top, topHeight, bottom, bottomHeight, main))
+  return { view: formattable(panel), ...paging }
 }
 
 /** Split text at spaces into lines of at most these many characters, then clip. */
@@ -265,6 +282,13 @@ const fill: JsonML = [
   'x '.repeat(1500),
 ]
 
+// An inline column: one object on a line. Columns on one line share a first
+// baseline, so they all start at the top.
+const inline = (...children: JsonML[]): JsonML => [
+  'object',
+  { object: formattable(['div', { style: 'white-space:normal' }, firstLine, ...children]) },
+]
+
 /**
  * The conversation beside the answer, without moving either. DevTools removes
  * width, display, float and vertical-align, and table cells are always
@@ -273,25 +297,31 @@ const fill: JsonML = [
  * The answer is an inline object on one line with an invisible post exactly as
  * tall as the conversation. Inline boxes line up on their first baseline, so
  * the answer starts at the top and the line is as tall as the taller of the
- * two. The conversation follows, pulled up by its own height. It sits at the
- * top beside a short answer and at the bottom beside a long one, where
- * DevTools keeps the newest output in view, so the composer stays on screen.
+ * two. The header and the request sit over the top of that line, pulled down
+ * by their height, and the composer under its bottom, pulled up by its own.
+ * Beside a short answer they meet. Beside a long one the header stays at the
+ * top and the composer at the bottom, where DevTools keeps the newest output.
  */
-function columns(sideWidth: number, side: JsonML[], sideHeight: number, main: JsonML[]): JsonML[] {
-  const inline = (...children: JsonML[]): JsonML => [
-    'object',
-    { object: formattable(['div', { style: 'white-space:normal' }, firstLine, ...children]) },
-  ]
+function columns(
+  sideWidth: number,
+  top: JsonML[],
+  topHeight: number,
+  bottom: JsonML[],
+  bottomHeight: number,
+  main: JsonML[],
+): JsonML[] {
+  const side = `margin-right:calc(100% - ${sideWidth}px)`
   return [
+    ['div', { style: `${side};margin-bottom:-${topHeight}px` }, ...top],
     [
       'div',
       {
         style: `white-space:nowrap;margin-left:${sideWidth + 36}px;padding-left:30px;border-left:1px solid ${edge}`,
       },
-      inline(['div', { style: `padding-top:${Math.max(0, sideHeight - 1)}px` }]),
+      inline(['div', { style: `padding-top:${Math.max(0, topHeight + bottomHeight - 1)}px` }]),
       inline(fill, ...main),
     ],
-    ['div', { style: `margin-top:-${sideHeight}px;margin-right:calc(100% - ${sideWidth}px)` }, ...side],
+    ['div', { style: `${side};margin-top:-${bottomHeight}px` }, ...bottom],
   ]
 }
 
@@ -377,12 +407,43 @@ function items(s: CardScreen, on: CardActions, add: Add, width: number) {
     add(['div', { style: `color:${muted};font:13px ${mono}` }, `${list.length} matches · ↑ ↓ for more`])
 }
 
-function blocks(s: CardScreen, on: CardActions, add: Add, wide: boolean, width: number) {
+/** About how many lines of chips fit in a width. */
+function chipLines(labels: string[], width: number, badges = false) {
+  let lines = 1,
+    used = 0
+  for (const label of labels) {
+    const w = label.length * 8.6 + 64 + (badges ? 30 : 0)
+    if (used && used + w > width) {
+      lines++
+      used = 0
+    }
+    used += w
+  }
+  return lines
+}
+
+/** Pages of the answer in a wide dock, for the pager and the keyboard. */
+export interface Paging {
+  page: number
+  pages: number
+}
+
+function blocks(
+  s: CardScreen,
+  on: CardActions,
+  add: Add,
+  wide: boolean,
+  width: number,
+  room = Infinity,
+): Paging {
   const index = new Map(s.frame.controls.map((control, i) => [control.id, i]))
-  // Each part is built for a column width, with a rough height estimate so a
-  // short, wide dock can flow the result into two columns like the picture.
+  // Each part is built for a column width, with a height estimate, so a short
+  // dock can flow the answer into two columns and pages that fit the Console.
   type Part = {
     kind: string
+    /** A heading stays with what follows it. */
+    bind?: boolean
+    controls: number[]
     height: (w: number) => number
     make: (w: number, column?: boolean) => JsonML
   }
@@ -391,19 +452,27 @@ function blocks(s: CardScreen, on: CardActions, add: Add, wide: boolean, width: 
     kind: string,
     height: number | ((w: number) => number),
     make: JsonML | ((w: number, column?: boolean) => JsonML),
+    extra: Partial<Part> = {},
   ) =>
     parts.push({
       kind,
+      controls: [],
       height: typeof height === 'number' ? () => height : height,
       make: typeof make === 'function' ? make : () => make,
+      ...extra,
     })
-  let actions: JsonML[] = []
+  let actions: JsonML[] = [],
+    labels: string[] = [],
+    ids: number[] = []
   const flush = () => {
     if (actions.length) {
-      const items = actions
-      put('control', 52, row(...items))
+      const items = actions,
+        words = labels
+      put('control', (w) => 50 * chipLines(words, w, !!s.hints), row(...items), { controls: ids })
     }
     actions = []
+    labels = []
+    ids = []
   }
   for (const block of s.frame.blocks) {
     if (block.kind !== 'control' || block.input) flush()
@@ -417,13 +486,26 @@ function blocks(s: CardScreen, on: CardActions, add: Add, wide: boolean, width: 
             : block.tone === 'warning' || block.tone === 'error'
               ? '!  '
               : ''
-        const size = block.tone === 'heading' || block.tone === 'metric' ? 36 : 23
+        const big = block.tone === 'heading' || block.tone === 'metric'
+        const line = big ? 34 : block.tone === 'subheading' ? 29 : block.tone === 'muted' ? 21 : 22
+        const char = big ? 13 : block.tone === 'muted' ? 7.4 : 8.2
         const gap = block.gap ? 10 : 0
-        put('text', (w) => gap + size * Math.ceil((block.text.length * 8.5) / Math.max(200, w)), [
-          'div',
-          { style: (tones[block.tone] ?? '') + (gap ? `;padding-top:${gap}px` : '') },
-          prefix + block.text,
-        ])
+        const last = parts.at(-1)
+        put(
+          'text',
+          (w) => gap + line * Math.ceil(((prefix + block.text).length * char) / Math.max(200, w)),
+          [
+            'div',
+            { style: (tones[block.tone] ?? '') + (gap ? `;padding-top:${gap}px` : '') },
+            prefix + block.text,
+          ],
+          {
+            bind:
+              block.tone === 'heading' ||
+              block.tone === 'subheading' ||
+              (block.tone === 'muted' && !!last?.bind),
+          },
+        )
       }
     } else if (block.kind === 'chart') {
       if (s.mode === 'compact')
@@ -438,7 +520,7 @@ function blocks(s: CardScreen, on: CardActions, add: Add, wide: boolean, width: 
         const cap = wide ? 'calc(100vh - 190px)' : 'calc(100vh - 430px)'
         put(
           'chart',
-          (w) => Math.min(w * 0.4, wide ? 300 : 360) + 16,
+          (w) => Math.max(110, Math.min(w * 0.4, wide ? 256 : 360)) + 16,
           (w, column) => [
             'div',
             {
@@ -458,19 +540,32 @@ function blocks(s: CardScreen, on: CardActions, add: Add, wide: boolean, width: 
       ])
     } else if (block.kind === 'table' && block.rows.length) {
       const columns = Object.keys(block.rows[0])
-      const cell = (value: unknown, head: boolean): JsonML => [
+      const rows = block.rows
+      // Its natural width. Wider than its column, the cells wrap instead.
+      const natural = columns.reduce(
+        (sum, c) => sum + 27 + 8.5 * Math.max(c.length, ...rows.map((r) => String(r[c] ?? '').length)),
+        0,
+      )
+      const cell = (value: unknown, head: boolean, wrap: boolean): JsonML => [
         'td',
         {
-          style: `padding:7px 16px 7px 11px;border-bottom:1px solid #2a2a2a;font:${head ? 600 : 400} 14px ${mono};white-space:nowrap;${head ? `color:${muted};background:#252525` : 'background:#181818'}`,
+          style: `padding:${wrap ? '6px 10px 6px 8px' : '7px 16px 7px 11px'};border-bottom:1px solid #2a2a2a;font:${head ? 600 : 400} ${wrap ? 13 : 14}px ${mono};white-space:${wrap ? 'normal' : 'nowrap'};${head ? `color:${muted};background:#252525` : 'background:#181818'}`,
         },
         String(value ?? ''),
       ]
-      put('table', 34 * (block.rows.length + 1) + 16, [
+      put(
         'table',
-        { style: 'border-collapse:collapse;margin:8px 0' },
-        ['tr', {}, ...columns.map((c) => cell(c, true))],
-        ...block.rows.map((r): JsonML => ['tr', {}, ...columns.map((c) => cell(r[c], false))]),
-      ])
+        (w) => (natural > w ? 30 + 24 * Math.ceil(natural / w) : 34) * (rows.length + 1) + 16,
+        (w) => {
+          const wrap = natural > w
+          return [
+            'table',
+            { style: 'border-collapse:collapse;margin:8px 0' },
+            ['tr', {}, ...columns.map((c) => cell(c, true, wrap))],
+            ...rows.map((r): JsonML => ['tr', {}, ...columns.map((c) => cell(r[c], false, wrap))]),
+          ]
+        },
+      )
     } else if (block.kind === 'control') {
       const i = index.get(block.id)
       const control = i === undefined ? undefined : s.frame.controls[i]
@@ -482,46 +577,93 @@ function blocks(s: CardScreen, on: CardActions, add: Add, wide: boolean, width: 
             on.control(control),
           ),
         )
+        labels.push(block.label)
+        ids.push(i!)
         continue
       }
-      put('control', 52, field(s, control, focused, on))
+      const choices = control.field.slider ? [] : (control.field.choices ?? [])
+      const words = [control.id, ...choices.map((c) => c.label)]
+      put(
+        'control',
+        (w) => (choices.length ? 50 * chipLines(words, w, !!s.hints) : 50),
+        field(s, control, focused, on),
+        { controls: [i!] },
+      )
     }
   }
   flush()
+  if (!wide) {
+    for (const p of parts) add(p.make(width))
+    return { page: 0, pages: 1 }
+  }
   const half = Math.floor((width - 30) / 2)
-  // Leading text stays above both columns. A single chart leads the first.
-  const lead = parts.findIndex((p) => p.kind !== 'text')
-  const head = lead < 0 ? parts : parts.slice(0, lead)
-  const body = lead < 0 ? [] : parts.slice(lead)
-  const charts = body.filter((p) => p.kind === 'chart')
-  if (charts.length === 1) body.sort((a, b) => Number(b.kind === 'chart') - Number(a.kind === 'chart'))
-  const total = body.reduce((sum, p) => sum + p.height(half), 0)
+  const total = parts.reduce((sum, p) => sum + p.height(width), 0)
   // A chart that streams in before the rest of its program takes the column
   // it will have, so it does not shrink when its table arrives.
-  const alone = wide && body.length === 1 && charts.length === 1 && s.frame.more
-  if (!alone && (!wide || body.length < 2 || total < 260)) {
+  const alone =
+    parts.filter((p) => p.kind !== 'text').length === 1 &&
+    parts.some((p) => p.kind === 'chart') &&
+    s.frame.more
+  if (!alone && total <= room) {
     for (const p of parts) add(p.make(width))
-    return
+    return { page: 0, pages: 1 }
   }
-  for (const p of head) add(p.make(width))
-  const first: JsonML[] = [],
-    second: JsonML[] = []
-  let height = 0
-  for (const p of body) {
-    const h = p.height(half)
-    ;(height + h / 2 <= total / 2 || !first.length ? first : second).push(p.make(half, true))
-    height += h
+  // Fill a column to the visible height, then the next, in the order written.
+  // Two make a page. A heading never ends a column: it moves to the next.
+  const flow = (limit: number) => {
+    const columns: Part[][] = [[]]
+    let used = 0
+    for (const part of parts) {
+      const h = part.height(half)
+      const column = columns.at(-1)!
+      if (used && used + h > limit) {
+        const moved: Part[] = []
+        while (column.length > 1 && column.at(-1)!.bind) moved.unshift(column.pop()!)
+        used = moved.reduce((sum, p) => sum + p.height(half), 0)
+        // Unless the heading and what follows would not fit together either.
+        if (used + h > limit) {
+          column.push(...moved)
+          moved.length = used = 0
+        }
+        columns.push(moved)
+      }
+      columns.at(-1)!.push(part)
+      used += h
+    }
+    return columns
   }
+  let columns = flow(room)
+  if (columns.length > 2) columns = flow(room - 50)
+  const pages = Math.ceil(columns.length / 2)
+  const on_ = (c: Part[]) => c.some((p) => p.controls.includes(s.focus))
+  const focused = s.focus >= 0 ? columns.findIndex(on_) : -1
+  const page = s.frame.streaming
+    ? pages - 1
+    : focused >= 0
+      ? Math.floor(focused / 2)
+      : Math.max(0, Math.min(s.page, pages - 1))
+  const shown = columns.slice(page * 2, page * 2 + 2)
+  const make = (c: Part[] = []) => c.map((p) => p.make(half, true))
   add([
-    'table',
-    { style: 'border-collapse:collapse' },
-    [
-      'tr',
-      {},
-      ['td', { style: 'padding:0 30px 0 0' }, strut(half), ...first],
-      ['td', { style: 'padding:0' }, strut(half), ...second],
-    ],
+    'div',
+    { style: `white-space:nowrap;margin-right:calc(100% - ${half}px)` },
+    inline(strut(half), ...make(shown[0])),
+    inline(['div', { style: 'margin-left:30px' }, strut(half), ...make(shown[1])]),
   ])
+  if (pages > 1) {
+    const nav: (string | JsonML)[] = []
+    if (page > 0)
+      nav.push(button(chip('‹ Previous', false, false, undefined, 13), () => on.command('previous')))
+    if (page < pages - 1)
+      nav.push(button(chip('Next ›', false, false, undefined, 13), () => on.command('next')))
+    nav.push([
+      'span',
+      { style: `color:${muted};font:13px ${mono}` },
+      `Page ${page + 1} of ${pages}   PgUp / PgDn`,
+    ])
+    add(row(...nav))
+  }
+  return { page, pages }
 }
 
 function field(s: CardScreen, control: Control, focused: boolean, on: CardActions): JsonML {
@@ -561,6 +703,8 @@ function field(s: CardScreen, control: Control, focused: boolean, on: CardAction
             focused && k === s.choice,
             choice.selected,
             s.hints?.['o:' + control.id + ':' + k],
+            14,
+            choiceMark(choice).replace(' ', '  '),
           ),
           () => on.control(control, choice.value),
         ),
@@ -576,52 +720,34 @@ function field(s: CardScreen, control: Control, focused: boolean, on: CardAction
 }
 
 function composer(s: CardScreen): JsonML {
-  if (!s.active)
-    // No input box while keys go elsewhere. It would look typeable.
-    return [
-      'div',
-      { style: 'margin-top:14px' },
-      [
-        'div',
-        {
-          style: `background:${pointer} left center / 20px 26px no-repeat;padding-left:34px;font:560 18px ${sans};line-height:30px`,
-        },
-        s.input ? 'Click the page to keep typing' : 'Click the page to start typing',
-      ],
-      s.input
-        ? [
-            'div',
-            {
-              style: `color:${muted};font:14px ${mono};padding-left:34px;line-height:20px;white-space:nowrap`,
-            },
-            '›  ' + clip(s.input, 44),
-          ]
-        : '',
-    ]
+  // Without the keyboard the box stays, dimmed and without a caret. The page
+  // itself says whether typing reaches it.
+  const live = s.active
   const placeholder = s.editing ? 'Enter ' + s.editing : 'Ask for a UI or type / to browse'
   // The box never grows. Like the picture, it shows the part around the cursor.
   const fit = 33
   const start = Math.max(0, s.cursor - fit)
   const shown = s.input.slice(start, start + fit)
   const at = s.cursor - start
+  const caret = live ? '│' : ''
   const text =
     s.input && !s.editing
       ? (start ? '…' : '') +
         shown.slice(0, at) +
-        '│' +
+        caret +
         shown.slice(at) +
         (start + fit < s.input.length ? '…' : '')
       : ''
   return [
     'div',
     {
-      style: `margin-top:14px;background:#1c1c1c;border:1px solid #a6a6a6;border-radius:10px;padding:0 12px 0 18px;font:16px ${mono};line-height:58px;color:${text ? white : muted};white-space:pre`,
+      style: `margin-top:14px;background:${live ? '#1c1c1c' : '#141414'};border:1px solid ${live ? '#a6a6a6' : '#3a3a3a'};border-radius:10px;padding:0 12px 0 18px;font:16px ${mono};line-height:58px;color:${text && live ? white : muted};white-space:pre`,
     },
-    '›  ' + (text || (s.editing ? '' : '│') + placeholder),
+    '›  ' + (text || (s.editing ? '' : caret) + placeholder),
     right(58, '', [
       'span',
       {
-        style: `background:${white};color:${ink};border-radius:8px;padding:6px 11px;font:700 17px ${sans}`,
+        style: `background:${live ? white : '#3a3a3a'};color:${live ? ink : muted};border-radius:8px;padding:6px 11px;font:700 17px ${sans}`,
       },
       '↑',
     ]),

@@ -1,6 +1,7 @@
 import { actionMenu, wasFormatted, type ActionItem } from './formatters'
 import { svgDataUrl } from './charts'
 import type { Block, Frame, Tone } from './layout'
+import { choiceMark } from './fields'
 
 export type ConsoleTarget = Pick<Console, 'log' | 'table' | 'groupCollapsed' | 'groupEnd' | 'warn'>
 export type Mode = 'compact' | 'standard' | 'wide'
@@ -158,8 +159,8 @@ export function printer(
             items.push({
               id,
               key: id + ' · ' + choice.label,
-              label: choice.label,
-              selected: choice.selected,
+              label: choice.toggle ? choiceMark(choice) + choice.label : choice.label,
+              selected: !choice.toggle && choice.selected,
               run: () => invoke(choice.value),
             }),
           )

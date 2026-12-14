@@ -249,3 +249,29 @@ it('retains a native getter menu when only the result text changes', async () =>
   await vi.waitFor(() => expect(ui.state.$pro).toBe(true))
   ui.destroy()
 })
+
+it('puts row buttons after their table, named after the row', async () => {
+  const onAction = vi.fn()
+  const ui = createConsoleUI({ frameOnly: true, onAction })
+  ui.render(`root = Table([
+  Col("Incident", ["INC-1", "INC-2"]),
+  Col("Action", [Button("View", @ToAssistant("Open INC-1")), Button("View")])
+])`)
+  const kinds = ui.frame.blocks.map((b) => b.kind)
+  expect(kinds.indexOf('table')).toBeLessThan(kinds.indexOf('control'))
+  expect(ui.frame.controls.map((c) => c.label)).toEqual(['View · INC-1', 'View · INC-2'])
+  await ui.click(ui.frame.controls[1].id)
+  expect(onAction.mock.calls[0][0].humanFriendlyMessage).toBe('View · INC-2')
+})
+
+it('shows a switch as on or off, not as a choice', () => {
+  const ui = createConsoleUI({ frameOnly: true })
+  ui.render(
+    [
+      'root = Form("f", btns, [FormControl("Maintenance", SwitchGroup("maintenance", [SwitchItem("Maintenance mode", "Pause traffic", "on")]))])',
+      'btns = Buttons([Button("Save")])',
+    ].join('\n'),
+  )
+  const choice = ui.frame.controls[0].field!.choices![0]
+  expect(choice).toMatchObject({ label: 'Maintenance mode', selected: false, toggle: true })
+})

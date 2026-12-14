@@ -1,5 +1,6 @@
 import { svgDataUrl } from './charts'
 import type { Frame } from './layout'
+import { choiceMark } from './fields'
 import type { Mode } from './output'
 
 export interface ScreenItem {
@@ -240,7 +241,7 @@ function rows(s: Screen) {
           ? choices
               .map(
                 (c, k) =>
-                  (on && k === s.choice ? '› ' : c.selected ? '✓ ' : '') +
+                  (on && k === s.choice ? '› ' : choiceMark(c)) +
                   (optionKey(k) ? optionKey(k) + ' ' : '') +
                   c.label,
               )
@@ -249,7 +250,7 @@ function rows(s: Screen) {
         const shown = on && choices.length ? choices[s.choice] : undefined
         const label =
           value.length > 34 && shown
-            ? s.choice + 1 + '/' + choices.length + '   ' + (shown.selected ? '✓ ' : '') + shown.label
+            ? s.choice + 1 + '/' + choices.length + '   ' + choiceMark(shown) + shown.label
             : value
         const key = s.hints?.['c:' + block.id]
         add(
@@ -389,8 +390,13 @@ export function screen(s: Screen) {
     }
   }
   y = s.landscape ? Math.max(y + 8, 164) : y + 14
-  if (s.active) {
-    svg += rect(pad, y, inner, 59, '#1c1c1c', 10, '#a6a6a6') + path(`M36 ${y + 24}l6 6-6 6`, white)
+  {
+    // Without the keyboard the box stays, dimmed and without a caret. The page
+    // itself says whether typing reaches it.
+    const live = s.active
+    svg +=
+      rect(pad, y, inner, 59, live ? '#1c1c1c' : '#141414', 10, live ? '#a6a6a6' : '#3a3a3a') +
+      path(`M36 ${y + 24}l6 6-6 6`, live ? white : muted)
     const placeholder = s.editing ? 'Enter ' + s.editing : 'Ask for a UI or type / to browse'
     const start = Math.max(0, s.cursor - 38)
     svg += text(
@@ -398,27 +404,15 @@ export function screen(s: Screen) {
       y + 35,
       s.input ? s.input.slice(start, start + 39) : placeholder,
       16,
-      s.input ? white : muted,
+      s.input && live ? white : muted,
       400,
       mono,
     )
-    svg += rect(55 + (s.cursor - start) * 9.63, y + 19, 1.6, 21, white)
-    svg += rect(444, y + 12, 35, 35, white, 8) + path(`M461 ${y + 38}v-17m-7 7 7-7 7 7`, ink)
-    y += 84
-  } else {
-    // No input box while keys go elsewhere. It would look typeable.
+    if (live) svg += rect(55 + (s.cursor - start) * 9.63, y + 19, 1.6, 21, white)
     svg +=
-      path(`M${pad + 2} ${y + 8}l11 25 3.5-10.5 10.5-3.5z`, white, 1.8) +
-      text(
-        pad + 38,
-        y + 29,
-        s.input ? 'Click the page to keep typing' : 'Click the page to start typing',
-        18,
-        white,
-        560,
-      )
-    if (s.input) svg += text(pad + 38, y + 51, '›  ' + clip(s.input, 44), 14, muted, 400, mono)
-    y += s.input ? 82 : 60
+      rect(444, y + 12, 35, 35, live ? white : '#3a3a3a', 8) +
+      path(`M461 ${y + 38}v-17m-7 7 7-7 7 7`, live ? ink : muted)
+    y += 84
   }
   const hint = keyboardHint(s)
   svg += text(pad, y, hint, 14, muted, 400, mono)

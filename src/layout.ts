@@ -178,22 +178,32 @@ export function layout(
     const cols = columns.map(props)
     const rows: Record<string, string | number>[] = []
     const length = Math.max(0, ...cols.map((c) => list(c.data).length))
+    // Buttons in cells follow the table, named after their row: "View · INC-8091".
+    const buttons: { cell: ElementNode; row: number; column: number }[] = []
     for (let i = 0; i < length; i++) {
       const row: Record<string, string | number> = Object.create(null)
-      for (const col of cols) {
+      cols.forEach((col, j) => {
         const cell = col.data?.[i]
         let label = str(col.label) || 'Column'
         while (Object.hasOwn(row, label)) label += ' '
         if (isElementNode(cell)) {
           const p = props(cell)
           row[label] = str(p.text ?? p.label ?? p.value ?? p.title ?? p.name ?? cell.typeName)
-          if (cell.typeName === 'Button' || cell.typeName === 'IconButton') visit(cell, form)
+          if (cell.typeName === 'Button' || cell.typeName === 'IconButton')
+            buttons.push({ cell, row: i, column: j })
         } else row[label] = typeof cell === 'number' ? cell : str(cell)
-      }
+      })
       rows.push(row)
     }
     if (rows.length) blocks.push({ kind: 'table', rows })
     else if (!view.isStreaming) line('No rows', 'muted')
+    for (const { cell, row, column } of buttons) {
+      const p = props(cell)
+      const name = Object.values(rows[row]).find((_, j) => j !== column)
+      const label = str(p.label ?? p.name ?? props(p.icon).name)
+      const id = cell.statementId ?? cell.componentId ?? cell.typeName
+      action(id, name === undefined || name === '' ? label : label + ' · ' + name, p.action, form)
+    }
   }
   function editable(p: Props) {
     const name = str(p.name) || 'table',

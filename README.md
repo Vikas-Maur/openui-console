@@ -31,7 +31,7 @@ ask`16 GB or more`
 ask`make it a line chart`
 ```
 
-**Use the live keyboard.** Click anywhere on the launch page. The page now receives keystrokes, while the prompt and results stay in DevTools. The Console notices the focus by itself: the prompt box appears, and every button shows a number. Press the number to press the button, use **Tab** to move, or press **Ctrl K** (**Command K** on macOS) to list every action on the screen and filter it by typing. Switching focus away pauses keyboard input and shows **Click the page to start typing**.
+**Use the live keyboard.** Click anywhere on the launch page. The page now receives keystrokes, while the prompt and results stay in DevTools. The Console notices the focus by itself: the prompt box appears, and every button shows a number. Press the number to press the button, use **Tab** to move, or press **Ctrl K** (**Command K** on macOS) to list every action on the screen and filter it by typing. Switching focus away pauses keyboard input and dims the prompt box. The launch page shows which it is: **Click here to type** or **Keyboard on**.
 
 1. Type **compare laptops** and press Enter. Watch the heading, table, chart and controls arrive as the OpenUI program streams.
 2. Press Down twice and Enter. Both the chart and the table now show only models with 16 GB or more.
