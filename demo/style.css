@@ -141,10 +141,15 @@ canvas {
 }
 .instruction {
   padding-right: 3vw;
+  --title: clamp(32px, min(5.3vw, 10svh), 130px);
+}
+/* With the Console open, the title is one line and the page is usually short. */
+[data-console]:not([data-console='closed']) .instruction {
+  --title: clamp(22px, min(4.2vw, 15svh), 104px);
 }
 h1 {
   margin: 0;
-  font-size: clamp(32px, min(5.3vw, 10svh), 130px);
+  font-size: var(--title);
   font-weight: 480;
   line-height: 0.98;
   letter-spacing: -0.077em;
@@ -191,9 +196,10 @@ kbd {
   .instruction {
     text-align: center;
     padding: 0;
+    --title: min(10vw, 7.3svh);
   }
-  h1 {
-    font-size: min(10vw, 7.3svh);
+  [data-console]:not([data-console='closed']) .instruction {
+    --title: min(8vw, 6svh);
   }
   .keys {
     justify-content: center;
@@ -222,17 +228,21 @@ kbd {
     height: 55px;
   }
   body {
-    padding-bottom: 15px;
+    padding-bottom: 10px;
   }
+  /* Whatever the header and the border leave, so the page never scrolls. */
   canvas {
-    width: min(33vw, 61svh);
+    width: min(33vw, 61svh, calc(100svh - 72px));
   }
   .keys {
     margin-top: 14px;
     font-size: 12px;
   }
-  h1 {
-    font-size: min(5vw, 9svh);
+  .instruction {
+    --title: max(20px, min(5vw, 9svh));
+  }
+  [data-console]:not([data-console='closed']) .instruction {
+    --title: clamp(20px, min(4vw, 20svh), 64px);
   }
 }
 @media (max-width: 360px) {
@@ -251,10 +261,9 @@ kbd {
   display: none;
 }
 .state {
-  margin: clamp(18px, 3.4svh, 48px) 0 0;
-  max-width: 30ch;
+  margin: calc(var(--title) * 0.42) 0 0;
   font:
-    400 clamp(14px, 1.15vw, 22px) / 1.45 Mono,
+    400 max(12px, calc(var(--title) * 0.3)) / 1.4 Mono,
     monospace;
   color: #a8a8a8;
 }

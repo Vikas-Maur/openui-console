@@ -201,14 +201,14 @@ function showState() {
   note.hidden = state === 'closed'
   if (state === 'closed') heading.innerHTML = closedHeading
   else if (state === 'other') {
-    heading.innerHTML = 'Open the<br /><em>Console tab</em>'
-    note.textContent = 'DevTools is open on another panel. The screen draws in the Console.'
+    heading.innerHTML = 'Open the <em>Console tab</em>'
+    note.textContent = 'DevTools is on another panel.'
   } else if (active) {
-    heading.innerHTML = 'Keyboard<br /><em>on</em>'
-    note.textContent = 'Type here and it shows in the Console. Esc pauses.'
+    heading.innerHTML = 'Keyboard <em>on</em>'
+    note.textContent = 'Type here. Esc pauses.'
   } else {
-    heading.innerHTML = 'Click here<br /><em>to type</em>'
-    note.textContent = 'The Console is open. Click anywhere on this page and your keys go to it.'
+    heading.innerHTML = 'Click here <em>to type</em>'
+    note.textContent = 'Your keys go to the Console.'
   }
 }
 window.addEventListener(
