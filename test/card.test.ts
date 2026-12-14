@@ -181,6 +181,46 @@ it('frames a callout with its mark, a bold title and the description below', () 
   expect(json).toMatch(/"color:#dedede;font:14px[^"]*"\},"Check the disk"\]/)
 })
 
+it('splits a table taller than the Console into pages, each with its header', () => {
+  const rows = Array.from({ length: 30 }, (_, i) => ({ Country: 'Country ' + i, Population: i * 1000 }))
+  const frame = {
+    blocks: [
+      { kind: 'text', tone: 'heading', text: 'Countries' },
+      { kind: 'table', rows },
+    ] as Block[],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const first = draw({ frame, height: 346 })
+  expect(first.pages).toBeGreaterThan(1)
+  // Every page fits the Console's room for the answer.
+  expect(first.cardHeight).toBeLessThanOrEqual(346)
+  const last = draw({ frame, height: 346, page: first.pages - 1 })
+  expect(last.text(last.answer)).toContain('Country 29')
+  expect(last.text(last.answer)).toContain('Population')
+  expect(first.text(first.answer)).not.toContain('Country 29')
+  // A table that fits stays whole.
+  const short = { ...frame, blocks: [frame.blocks[0], { kind: 'table', rows: rows.slice(0, 3) }] as Block[] }
+  expect(JSON.stringify(draw({ frame: short, height: 346 }).answer).match(/"table"/g)).toHaveLength(1)
+})
+
+it('pages code taller than the Console, such as a long source view', () => {
+  const code = Array.from({ length: 60 }, (_, i) => `row${i} = TextContent("${i}")`).join('\n')
+  const frame = {
+    blocks: [{ kind: 'text', tone: 'code', text: code }] as Block[],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const first = draw({ frame, height: 346, sourceView: true })
+  expect(first.pages).toBeGreaterThan(1)
+  expect(first.cardHeight).toBeLessThanOrEqual(346)
+  const last = draw({ frame, height: 346, sourceView: true, page: first.pages - 1 })
+  expect(last.text(last.answer)).toContain('row59 = ')
+  expect(first.text(first.answer)).not.toContain('row59 = ')
+})
+
 it('frames code with its language inside, and pages by its lines', () => {
   const code = Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n')
   const frame = {

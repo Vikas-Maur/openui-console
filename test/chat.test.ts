@@ -138,6 +138,17 @@ it('draws clickable buttons in place when DevTools formats objects', async () =>
   expect(views.at(-1)!.text).toContain('What would you like to see?')
 })
 
+it('offers History and Source as soon as the first answer is done', async () => {
+  const { ui, views } = devtools()
+  ui.menu()
+  await ui.ask('BarChart')
+  const buttons = () => views.at(-1)!.buttons.map(([name]) => name)
+  // The answer draws before it joins the history. The finished screen still offers it.
+  expect(buttons()).toEqual(expect.arrayContaining(['History', 'Source']))
+  await ui.ask('compare laptops')
+  expect(buttons()).toEqual(expect.arrayContaining(['‹ Back', 'History', 'Source']))
+})
+
 it('edits text, picks options and steps sliders by clicking', async () => {
   const { ui, views, click } = devtools()
   await ui.ask('book a workshop')
@@ -284,6 +295,102 @@ it('paints partial streams, stops on Escape and rejects late chunks', async () =
   await task
   expect(ui.source).toBe('')
   expect(svg()).not.toContain('Too late')
+})
+
+it('returns to the screen it replaced, as left, when a stream is stopped', async () => {
+  let resume!: () => void
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  const { ui, svg } = setup(async (text) => {
+    if (text !== 'planets') return replyFor(text, '')
+    return {
+      source: (async function* () {
+        yield 'root = Card([title, later])\ntitle = TextContent("Planet comparison")\n'
+        await gate
+        yield 'later = TextContent("Too late")'
+      })(),
+    }
+  })
+  ui.start()
+  await ui.ask('compare laptops')
+  await ui.ask('16 GB or more')
+  const laptops = ui.source
+  const task = ui.ask('planets')
+  await vi.waitFor(() => expect(svg()).toContain('Planet comparison'))
+  await ui.key('Escape')
+  expect(ui.source).toBe(laptops)
+  expect(ui.state.$pro).toBe(true)
+  expect(svg()).toContain('Stopped.')
+  expect(svg()).toContain('compare laptops')
+  expect(svg()).not.toContain('Lite 13')
+  resume()
+  await task
+  expect(ui.source).toBe(laptops)
+  expect(svg()).not.toContain('Too late')
+})
+
+it('says why a pasted program shows nothing', async () => {
+  const { ui, svg } = setup()
+  await ui.ask('root = Nonexistent("x")')
+  expect(svg()).toContain('Unknown component')
+  expect(svg()).toContain('/source shows the')
+  expect(svg()).not.toContain('Available components')
+  await ui.ask('root = Card([')
+  expect(svg()).toContain('That answer had nothing to show.')
+  // A model's message gives way to the values it got wrong.
+  const live = setup(async () => ({ source: 'root = BarChart()', message: 'Generated live.' }))
+  await live.ui.ask('chart please')
+  expect(live.svg()).toContain('Skipped 2 invalid values in BarChart')
+  expect(live.svg()).not.toContain('Generated live.')
+})
+
+it('shows a program as an answer that quotes its request and goes back', async () => {
+  const { ui, svg } = setup()
+  ui.start()
+  await ui.ask('compare laptops')
+  await ui.ask('16 GB or more')
+  const laptops = ui.source
+  ui.show('Callout', 'root = Callout("info", "Saved", "Your draft is ready.")')
+  expect(svg()).toContain('Your draft is ready.')
+  expect(svg()).toContain('>Callout<')
+  expect(svg()).not.toContain('compare laptops')
+  ui.back()
+  expect(ui.source).toBe(laptops)
+  expect(ui.state.$pro).toBe(true)
+  await ui.ask('/history')
+  expect(svg()).toContain('>Callout<')
+})
+
+it('goes back to the screen a request started from while it streams', async () => {
+  let resume!: () => void
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  const { ui, svg } = setup(async (text) => {
+    if (text !== 'planets') return replyFor(text, '')
+    return {
+      source: (async function* () {
+        yield 'root = Card([title])\ntitle = TextContent("Planet comparison")\n'
+        await gate
+      })(),
+    }
+  })
+  ui.start()
+  await ui.ask('site traffic')
+  await ui.ask('compare laptops')
+  const laptops = ui.source
+  for (const press of [() => ui.back(), () => ui.ask('/back')]) {
+    void ui.ask('planets')
+    await vi.waitFor(() => expect(svg()).toContain('Planet comparison'))
+    await press()
+    expect(ui.source).toBe(laptops)
+    expect(ui.canGoBack()).toBe(true)
+  }
+  resume()
+  // Back from a finished screen still steps back, and clears what was typed.
+  await ui.ask('/back')
+  expect(ui.source).toContain('Site traffic')
 })
 
 it('paginates long content and navigates to controls outside the first page', async () => {

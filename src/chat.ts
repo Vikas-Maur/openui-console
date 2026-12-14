@@ -111,7 +111,9 @@ export async function* smooth(
 const skipped = new Set(['type-mismatch', 'excess-args', 'null-required', 'missing-required'])
 /** One readable line. Skipped values are summarised; anything else is shown as is. */
 function describeErrors(errors: { code: string; message: string; component?: string }[]) {
-  if (!errors.every((e) => skipped.has(e.code))) return errors[0].message
+  // Parser messages go on to list every component. The first clause says it.
+  if (!errors.every((e) => skipped.has(e.code)))
+    return errors[0].message.split(' — ')[0].replace(/\.?$/, '. /source shows the program.')
   const where = [...new Set(errors.map((e) => e.component).filter(Boolean))].slice(0, 2)
   const count = errors.length === 1 ? 'an invalid value' : errors.length + ' invalid values'
   return `Skipped ${count}${where.length ? ' in ' + where.join(' and ') : ''}. /source shows the program.`
@@ -398,6 +400,8 @@ export function createConsoleChat(options: ChatOptions) {
       page +
       '/' +
       backStack.length +
+      // The card's History and Source buttons are not in the picture.
+      (clickable === true ? (history.length > 0 ? 'h' : '') + (ui.source ? 's' : '') : '') +
       picture.svg
     if (!force && last === signature) return
     last = signature
@@ -517,6 +521,8 @@ export function createConsoleChat(options: ChatOptions) {
       else void ask('/source').catch(error)
     },
   }
+  /** The screen a streaming answer replaced, to return to if it stops. */
+  let streamingFrom: (typeof backStack)[number] | undefined
   /** Screens to go back to, newest last, each with what the person had changed. */
   const backStack: {
     source: string
@@ -531,6 +537,8 @@ export function createConsoleChat(options: ChatOptions) {
   }
   /** Return to the screen before this answer, as the person left it. */
   function back() {
+    // A request on its way has not replaced this screen yet. Cancel it instead.
+    if (busy()) return stop()
     const screen = backStack.pop()
     if (!screen) {
       status = 'Nothing to go back to yet.'
@@ -559,6 +567,20 @@ export function createConsoleChat(options: ChatOptions) {
     prompt = entry.prompt
     ui.render(entry.source)
   }
+  /** Show a program as the answer to `request` without asking for one. Back returns here. */
+  function show(request: string, source: string) {
+    stop()
+    remember({ source: ui.source, prompt, previousPrompt, saved: ui.snapshot() })
+    reset()
+    previousPrompt = prompt
+    prompt = request
+    ui.render(source)
+    if (ui.source && !ui.errors.length) {
+      history.unshift({ prompt, source: ui.source })
+      history.splice(25)
+    }
+    draw()
+  }
   function draft(value = '', pos = value.length) {
     input = value
     cursor = pos
@@ -581,11 +603,21 @@ export function createConsoleChat(options: ChatOptions) {
     if (!job && !ui.frame.streaming) return
     job?.abort()
     job = undefined
+    const before = streamingFrom
+    streamingFrom = undefined
     if (ui.frame.streaming) dispose()
     reset()
     home = waiting ? waiting.home : !ui.source
     waiting = undefined
     status = 'Stopped.'
+    // A partial answer is never kept, so return to the screen the request
+    // replaced, as the person left it.
+    if (before?.source) {
+      prompt = before.prompt
+      previousPrompt = before.previousPrompt
+      ui.render(before.source, before.saved)
+      home = false
+    }
     draw()
   }
   function error(e: unknown) {
@@ -631,12 +663,15 @@ export function createConsoleChat(options: ChatOptions) {
       options.clear()
       frames = 0
     }
+    const command = clean(request).replace(/^\//, '')
+    if (command === 'back') {
+      if (!busy()) reset()
+      return back()
+    }
     stop()
     reset()
-    const command = clean(request).replace(/^\//, '')
     if (command === 'templates' || command === 'new') return menu()
     if (command === 'history') return historyMenu()
-    if (command === 'back') return back()
     if (command === 'components') {
       draft('/')
       select(0)
@@ -728,7 +763,14 @@ export function createConsoleChat(options: ChatOptions) {
         if (!streamed) waiting = undefined
         if (answer.patch !== undefined) ui.patch(answer.patch)
         else if (typeof answer.source === 'string') ui.render(answer.source)
-        else if (answer.source) await ui.stream(smooth(answer.source, current.signal))
+        else if (answer.source) {
+          streamingFrom = before
+          try {
+            await ui.stream(smooth(answer.source, current.signal))
+          } finally {
+            if (streamingFrom === before) streamingFrom = undefined
+          }
+        }
         if (current.signal.aborted) return
         // A stream shows its newest page as it arrives. Read it from the start.
         page = 0
@@ -748,9 +790,14 @@ export function createConsoleChat(options: ChatOptions) {
         }
       }
       settle()
+      // Say what went wrong instead of the reply's own message.
       status = empty
         ? 'That answer had nothing to show, so the last screen stays. Try asking again.'
-        : (answer.message ?? '')
+        : ui.errors.length
+          ? describeErrors(ui.errors)
+          : ui.source && !ui.frame.blocks.length
+            ? 'That answer had nothing to show. Try asking again.'
+            : (answer.message ?? '')
       // Done, so the final screen can offer hint keys.
       if (job === current) job = undefined
       draw()
@@ -1036,6 +1083,7 @@ export function createConsoleChat(options: ChatOptions) {
     },
     attach,
     ask,
+    show,
     menu,
     key,
     insert,

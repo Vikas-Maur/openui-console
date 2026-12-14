@@ -155,16 +155,18 @@ const ui = createConsoleChat({
     },
   },
 })
-function run(source: string, slow = false) {
+// Shown as answers, so the screen quotes the request and Back returns to the last one.
+function run(request: string, source: string, slow = false) {
+  if (!slow) return ui.show(request, source)
   ui.stop()
-  return slow ? ui.stream(chunks(source)) : ui.render(source)
+  return ui.stream(chunks(source))
 }
 function demo(name: Example, slow = false) {
   if (!Object.hasOwn(examples, name)) throw Error('Examples: ' + templateNames.join(', '))
-  return run(examples[name], slow)
+  return run(templates[name].prompt, examples[name], slow)
 }
 function component(name: string, slow = false) {
-  return run(componentSource(name), slow)
+  return run(name, componentSource(name), slow)
 }
 function ask(input: string | TemplateStringsArray, ...args: unknown[]) {
   // Typed at the Console prompt, so the Console is open.
@@ -225,6 +227,11 @@ const remember = (name: string) => {
     localStorage.setItem('openui-console:' + name, '1')
   } catch {}
 }
+const forget = (name: string) => {
+  try {
+    localStorage.removeItem('openui-console:' + name)
+  } catch {}
+}
 const remembered = (name: string) => {
   try {
     return localStorage.getItem('openui-console:' + name) === '1'
@@ -233,21 +240,26 @@ const remembered = (name: string) => {
   }
 }
 /** Screens drawn when DevTools was last seen opening. A screen skipped after that says formatters are off. */
-let drawsWhenOpened = -1
+let drawsWhenOpened = -1,
+  openedAt = 0
 function showSteps(state: string) {
+  // Only with DevTools open, and only on evidence. Until DevTools has drawn or
+  // skipped a card, nobody knows whether formatters are on, and guessing would
+  // flash "Turn on custom formatters" at people who already have them.
+  if (state === 'closed') drawsWhenOpened = -1
+  else if (drawsWhenOpened < 0) [drawsWhenOpened, openedAt] = [draws, Date.now()]
+  const skipped = ui.isClickable() === false && draws > drawsWhenOpened
   if (ui.isClickable() === true) remember('formatters')
+  // Still pictures once DevTools has had time to attach: the setting was
+  // turned off since it was remembered.
+  else if (skipped && state === 'open' && Date.now() - openedAt > 10000) forget('formatters')
   if (ui.hasClicked()) remember('clicked')
   const done: Record<string, boolean> = {
     format: ui.isClickable() === true || remembered('formatters'),
     click: ui.hasClicked() || remembered('clicked'),
   }
   const next = ['format', 'click'].find((step) => !done[step])
-  // Only with DevTools open, and only on evidence. Until DevTools has drawn or
-  // skipped a card, nobody knows whether formatters are on, and guessing would
-  // flash "Turn on custom formatters" at people who already have them.
-  if (state === 'closed') drawsWhenOpened = -1
-  else if (drawsWhenOpened < 0) drawsWhenOpened = draws
-  const known = done.format || (ui.isClickable() === false && draws > drawsWhenOpened)
+  const known = done.format || skipped
   steps.hidden = !next || state === 'closed' || !known
   for (const item of steps.querySelectorAll<HTMLElement>('li')) {
     const step = item.dataset.step!
