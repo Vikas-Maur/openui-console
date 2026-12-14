@@ -523,3 +523,53 @@ it('fills a field being edited with what is typed at the Console prompt', async 
   expect(ui.editingField()).toBeUndefined()
   expect(ui.frame.controls[0].field?.value).toBe('reader@example.org')
 })
+
+it('draws labels, marks, hints and per-field errors in the picture', async () => {
+  const program = [
+    'root = Form("f", Buttons([send, cancel]), [who, topic])',
+    'who = FormControl("Your email", Input("email", "", "email", {required: true}))',
+    'topic = FormControl("Workshop", RadioGroup("topic", [RadioItem("Tools", "Tool calls", "tools"), RadioItem("UI", "", "ui")], "tools"))',
+    'send = Button("Send", @ToAssistant("send"), "primary")',
+    'cancel = Button("Drop", @Set($dropped, true), "secondary", "destructive")',
+  ].join('\n')
+  const { ui, svg } = setup(async () => ({ source: program }))
+  await ui.ask('a form')
+  expect(svg()).toContain('Your email *')
+  expect(svg()).toContain('◉ Tools')
+  expect(svg()).toContain('Tools — Tool calls')
+  // A destructive button is drawn in red.
+  expect(svg()).toContain('#ff7b72')
+  await ui.ask('Send')
+  expect(svg()).toContain('!  This field is required')
+  // A secondary button skips validation.
+  await ui.ask('Drop')
+  expect(ui.state.$dropped).toBe(true)
+})
+
+it("keeps a TextArea's line breaks and shows a Select's placeholder in the picture", async () => {
+  const { createConsoleUI } = await import('../src')
+  const { screen } = await import('../src/screen')
+  const ui = createConsoleUI({ frameOnly: true })
+  ui.render(
+    'root = Stack([TextArea("notes", "Anything else"), Select("plan", [SelectItem("a", "A")], "Pick one")])',
+  )
+  ui.fill('notes', 'first\nsecond')
+  const picture = screen({
+    frame: ui.frame,
+    active: false,
+    prompt: '',
+    input: '',
+    cursor: 0,
+    focus: -1,
+    choice: 0,
+    status: '',
+    previousPrompt: '',
+    sourceView: false,
+    page: 0,
+    mode: 'standard',
+    landscape: false,
+  })
+  expect(picture.svg).toContain('>[ first<')
+  expect(picture.svg).toContain('>second ]<')
+  expect(picture.svg).toContain('>‹Pick one›<')
+})

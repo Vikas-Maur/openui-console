@@ -64,13 +64,14 @@ function printBlock(out: ConsoleTarget, block: Block, mode: Mode) {
       // Action labels belong to the live menu. Keep field values readable in history.
       if (block.input) {
         if (block.label.startsWith(block.id + '  ')) out.log('%s', block.label)
-        else out.log('%c%s  %c%s', tones.muted, block.id, tones.text, block.label)
+        // The field's text already carries its descriptions and placeholder.
+        else out.log('%c%s  %c%s', tones.muted, block.caption ?? block.id, tones.text, block.label)
       } else
         out.log(
           '%c%s %s',
           block.selected ? tones.success : tones.accent,
           block.selected ? '✓' : '·',
-          block.label,
+          (block.icon ? block.icon + ' ' : '') + block.label,
         )
       break
   }
@@ -155,15 +156,17 @@ export function printer(
           })
         }
         if (choices.length <= 12)
-          choices.forEach((choice) =>
+          choices.forEach((choice) => {
+            // A disabled choice is shown in the field's text, never offered as an action.
+            if (choice.disabled) return
             items.push({
               id,
               key: id + ' · ' + choice.label,
-              label: choice.toggle ? choiceMark(choice) + choice.label : choice.label,
+              label: choice.toggle ? choiceMark(choice) + ' ' + choice.label : choice.label,
               selected: !choice.toggle && choice.selected,
               run: () => invoke(choice.value),
-            }),
-          )
+            })
+          })
       }
       if (zoom) {
         const label = mode === 'standard' ? 'Enlarge chart' : 'Fit chart'

@@ -1,6 +1,6 @@
 import { svgDataUrl } from './charts'
 import type { Frame } from './layout'
-import { choiceMark } from './fields'
+import { choiceMark, type Choice } from './fields'
 import type { Mode } from './output'
 
 export interface ScreenItem {
@@ -91,6 +91,8 @@ const badge = (x: number, y: number, key: string, on: boolean) =>
 /** The first of at most eight visible list items, keeping the focused one in view. */
 export const listStart = (focus: number, count: number) =>
   Math.min(Math.max(0, focus - 3), Math.max(0, count - 8))
+/** A choice's mark with its space, or ⊘ for one that cannot be picked. */
+const markOf = (c: Choice) => (c.disabled ? '⊘ ' : choiceMark(c) ? choiceMark(c) + ' ' : '')
 const width = 512,
   pad = 20,
   inner = width - 2 * pad
@@ -237,20 +239,22 @@ function rows(s: Screen) {
       if (field) {
         const choices = field.slider ? [] : (field.choices ?? [])
         const optionKey = (k: number) => s.hints?.['o:' + block.id + ':' + k]
+        // A TextArea keeps its line breaks: the first line in the row, the rest under it.
+        const [first = '', ...rest] = choices.length ? [] : field.display.split('\n')
         const value = choices.length
           ? choices
               .map(
                 (c, k) =>
-                  (on && k === s.choice ? '› ' : choiceMark(c)) +
+                  (on && k === s.choice ? '› ' : markOf(c)) +
                   (optionKey(k) ? optionKey(k) + ' ' : '') +
                   c.label,
               )
               .join(optionKey(0) ? '   ' : '    ')
-          : field.display
+          : first
         const shown = on && choices.length ? choices[s.choice] : undefined
         const label =
           value.length > 34 && shown
-            ? s.choice + 1 + '/' + choices.length + '   ' + choiceMark(shown) + shown.label
+            ? s.choice + 1 + '/' + choices.length + '   ' + markOf(shown) + shown.label
             : value
         const key = s.hints?.['c:' + block.id]
         add(
@@ -261,7 +265,7 @@ function rows(s: Screen) {
             text(
               key ? 22 + key.length * 9 : 12,
               29,
-              clip(block.id, key ? 13 : 15),
+              clip(block.caption ?? block.id, key ? 13 : 15),
               13,
               on ? '#555' : muted,
               500,
@@ -270,8 +274,11 @@ function rows(s: Screen) {
             text(156, 29, clip(label, 35), 14, fg, 500, mono),
           i,
         )
+        if (rest.length) lines(rest.join('\n'), 53, 14, white, mono)
+        if (block.hint) lines(block.hint, 55, 14, muted)
       } else {
-        const label = (block.selected ? '✓  ' : '') + clip(block.label, 41)
+        const label =
+          (block.selected ? '✓  ' : '') + (block.icon ? block.icon + '  ' : '') + clip(block.label, 41)
         const key = s.hints?.['c:' + block.id]
         const extra = key ? key.length * 9 + 15 : 0
         const w = Math.min(inner, Math.max(78, label.length * 9 + 30 + extra))
@@ -281,11 +288,18 @@ function rows(s: Screen) {
         }
         const row = rows.at(-1)!
         if (on) row.focus = i
+        // Variants change only colour, border and weight, like the card.
+        let stroke = on ? white : block.selected ? '#999' : edge
+        let color = fg
+        if (block.variant === 'primary' && !on) stroke = '#e4e4e4'
+        else if (block.variant === 'tertiary' && !on && !block.selected) stroke = bg
+        if (block.destructive) color = stroke = on ? '#b42318' : '#ff7b72'
+        const weight = block.variant === 'primary' ? 700 : 550
         row.svg +=
           (on ? ring(actionWidth, 6, w, 37, 8) : '') +
-          rect(actionWidth, 6, w, 37, bg, 8, on ? white : block.selected ? '#999' : edge) +
+          rect(actionWidth, 6, w, 37, bg, 8, stroke) +
           (key ? badge(actionWidth + 9, 15, key, on) : '') +
-          text(actionWidth + (w + extra) / 2, 30, label, 15, fg, 550, 'system-ui', 'middle')
+          text(actionWidth + (w + extra) / 2, 30, label, 15, color, weight, 'system-ui', 'middle')
         actionWidth += w + 9
       }
     }

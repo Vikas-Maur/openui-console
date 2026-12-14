@@ -12,18 +12,53 @@ import {
 } from '@openuidev/lang-core'
 import type { RendererView } from '@openuidev/lang-core/runtime'
 
-/** The mark before a choice: a box for toggles, a check for a selected option. */
-export const choiceMark = (c: { selected: boolean; toggle?: boolean }) =>
-  c.toggle ? (c.selected ? '☑ ' : '☐ ') : c.selected ? '✓ ' : ''
+/** What a choice is, so its mark says what clicking it does. */
+export type ChoiceKind = 'radio' | 'check' | 'switch'
+export interface Choice {
+  label: string
+  selected: boolean
+  value: unknown
+  toggle?: boolean
+  kind?: ChoiceKind
+  /** Shown greyed, never applied. */
+  disabled?: boolean
+}
+
+/**
+ * The mark before a choice, without spacing: ◉/○ for one of many, ☑/☐ for
+ * checkboxes and multiple chips, ● on/○ off for switches. Steppers have none.
+ */
+export function choiceMark(c: Pick<Choice, 'selected' | 'kind'>): string {
+  switch (c.kind) {
+    case 'radio':
+      return c.selected ? '◉' : '○'
+    case 'check':
+      return c.selected ? '☑' : '☐'
+    case 'switch':
+      return c.selected ? '● on' : '○ off'
+    default:
+      return ''
+  }
+}
+
+/** A field's row label: its human label (or name) and a star when it is required. */
+export const caption = (f: Pick<Field, 'label' | 'name' | 'required'>, fallback = f.name) =>
+  (f.label || fallback) + (f.required ? ' *' : '')
 
 export interface Field {
   name: string
+  /** The human label: a FormControl's or the Slider's own. `name` stays the key. */
+  label?: string
+  /** It has a `required` rule. */
+  required?: boolean
   display: string
+  /** Muted text under the field: descriptions, subtitles or an empty Select's placeholder. */
+  readonly hint?: string
   sensitive?: boolean
   options?: string[]
   value: unknown
   /** Direct choices for mouse input, shared by DevTools and the playground. */
-  readonly choices?: { label: string; selected: boolean; value: unknown; toggle?: boolean }[]
+  readonly choices?: Choice[]
   readonly slider?: { min: number; max: number; step: number }
   set(value: unknown): void
   validate(): string | undefined
@@ -94,23 +129,27 @@ export function field(node: ElementNode, view: RendererView, form?: string): Fie
   }
   const base = { name, rules, stored, write, hydrate }
 
-  switch (type) {
-    case 'Input':
-    case 'TextArea':
-      return textField(props, type, base)
-    case 'DatePicker':
-      return dateField(props, base)
-    case 'Slider':
-      return sliderField(props, base)
-    case 'Select':
-    case 'RadioGroup':
-      return choiceField(props, type, base)
-    case 'Chips':
-    case 'OptionCards':
-      return chipsField(props, type, base)
-    default:
-      return toggleField(props, type, base)
-  }
+  const built = (() => {
+    switch (type) {
+      case 'Input':
+      case 'TextArea':
+        return textField(props, type, base)
+      case 'DatePicker':
+        return dateField(props, base)
+      case 'Slider':
+        return sliderField(props, base)
+      case 'Select':
+      case 'RadioGroup':
+        return choiceField(props, type, base)
+      case 'Chips':
+      case 'OptionCards':
+        return chipsField(props, type, base)
+      default:
+        return toggleField(props, type, base)
+    }
+  })()
+  if (rules.some((r) => r.type === 'required')) built.required = true
+  return built
 }
 
 interface Base {
@@ -273,6 +312,7 @@ function sliderField(props: Props, b: Base): Field {
   b.hydrate(defaults.length ? defaults.map(snap) : undefined)
   return {
     name: b.name,
+    label: label ? oneLine(label) : undefined,
     slider: { min, max, step },
     get choices() {
       const vals = current()
@@ -296,7 +336,7 @@ function sliderField(props: Props, b: Base): Field {
       let bar = ''
       for (let i = 0; i < width; i++) bar += marks.includes(i) ? '●' : i >= lo && i <= hi ? '━' : '─'
       const text = vals ? vals.join(' – ') : 'not set'
-      return `${label ? `${oneLine(label)}  ` : ''}${min} ${bar} ${max}  [ ${text} ]`
+      return `${min} ${bar} ${max}  [ ${text} ]`
     },
     get value() {
       return current()
@@ -400,6 +440,12 @@ function findItems(items: Item[], value: unknown): Item[] | undefined {
 }
 
 const describe = (i: Item) => (i.description ? `${i.label} — ${oneLine(i.description)}` : i.label)
+/** One line per item that has a description or subtitle, for the muted text under choices. */
+const descriptions = (items: Item[]) =>
+  items
+    .filter((i) => i.description)
+    .map(describe)
+    .join('\n') || undefined
 
 // ---------------------------------------------------------------- Select / RadioGroup
 
@@ -413,7 +459,20 @@ function choiceField(props: Props, type: string, b: Base): Field {
     name: b.name,
     options: items.map((i) => i.label),
     get choices() {
-      return items.map((i) => ({ label: i.label, selected: current() === i.key, value: i.key }))
+      return items.map((i) => ({
+        label: i.label,
+        selected: current() === i.key,
+        value: i.key,
+        kind: 'radio' as const,
+      }))
+    },
+    get hint() {
+      if (radio) return descriptions(items)
+      if (!items.length) return 'No options'
+      const v = current()
+      return v && items.some((i) => i.key === v)
+        ? undefined
+        : hint(str(props.placeholder) || 'Select...')
     },
     get display() {
       const v = current()
@@ -477,18 +536,28 @@ function chipsField(props: Props, type: string, b: Base): Field {
     options: enabled.map((i) => i.label),
     get choices() {
       const sel = selection()
-      return enabled.map((i) => {
+      const kind = mode === 'single' ? ('radio' as const) : ('check' as const)
+      return items.map((i) => {
         const selected = sel.includes(i.key)
-        const value =
-          mode === 'single'
+        // A disabled item is shown but never changes the selection.
+        const value = i.disabled
+          ? mode === 'single'
+            ? sel.slice(0, 1)
+            : sel
+          : mode === 'single'
             ? selected
               ? []
               : [i.key]
             : selected
               ? sel.filter((k) => k !== i.key)
               : [...sel, i.key]
-        return { label: i.label, selected, value }
+        return i.disabled
+          ? { label: i.label, selected, value, kind, disabled: true }
+          : { label: i.label, selected, value, kind }
       })
+    },
+    get hint() {
+      return descriptions(items)
     },
     get display() {
       const sel = selection()
@@ -549,7 +618,11 @@ function toggleField(props: Props, type: string, b: Base): Field {
         selected: agg[i.key]!,
         value: { [i.key]: !agg[i.key] },
         toggle: true,
+        kind: switches ? ('switch' as const) : ('check' as const),
       }))
+    },
+    get hint() {
+      return descriptions(items)
     },
     get display() {
       const agg = aggregate()
