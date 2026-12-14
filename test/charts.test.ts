@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { chart, CHART_TYPES, fmt, sparkline, svgDataUrl, type ChartRender } from '../src/charts'
+import {
+  chart,
+  chartSize,
+  CHART_TYPES,
+  fmt,
+  sparkline,
+  svgDataUrl,
+  type ChartRender,
+} from '../src/charts'
 
 const node = (typeName: string, props: Record<string, unknown>) => ({
   type: 'element',
@@ -20,12 +28,20 @@ const ALLOWED_TAGS = new Set([
   'circle',
   'path',
   'polygon',
+  'pattern',
   'text',
 ])
 
 /** Minimal well-formedness + safety check of the generated SVG. */
 function assertSafeSvg(svg: string): void {
-  expect(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="190"')).toBe(true)
+  const size =
+    /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="480" height="(\d+)" viewBox="0 0 480 (\d+)"/.exec(
+      svg,
+    )
+  expect(size, svg.slice(0, 120)).not.toBeNull()
+  expect(size![1]).toBe(size![2])
+  expect(Number(size![1])).toBeGreaterThanOrEqual(110)
+  expect(Number(size![1])).toBeLessThanOrEqual(320)
   expect(svg.endsWith('</svg>')).toBe(true)
   expect(svg.length).toBeLessThan(64 * 1024)
   const stack: string[] = []
@@ -201,6 +217,149 @@ describe('content', () => {
   it('stacked bars report a per-label sum', () => {
     const r = ok(chart('BarChart', { ...SAMPLES.BarChart, variant: 'stacked' }))
     expect(r.lines.join('\n')).toContain('Σ 200')
+  })
+})
+
+/** Baseline y of the first text element with exactly this content. */
+const textY = (svg: string, content: string): number => {
+  const m = new RegExp(`<text x="[^"]+" y="([^"]+)"[^>]*>${content}</text>`).exec(svg)
+  expect(m, content).not.toBeNull()
+  return Number(m![1])
+}
+const paths = (svg: string) => [...svg.matchAll(/<path d="([^"]+)"([^>]*)\/>/g)]
+
+describe('OpenUI defaults and legibility', () => {
+  const four = [
+    { category: 'A', values: [10, 10, 10] },
+    { category: 'B', values: [10, 10, 10] },
+    { category: 'C', values: [5, 5, 5] },
+    { category: 'D', values: [5, 5, 5] },
+  ]
+
+  it('stacks areas on running totals and fills only between neighbouring lines', () => {
+    const labels = ['x', 'y', 'z']
+    const r = ok(chart('AreaChart', { labels, series: four.slice(0, 2) }))
+    // Stacked: the axis reaches the total (20), not the largest single value (10).
+    expect(r.svg).toContain('>20</text>')
+    expect(r.svg).toContain('>stacked</text>')
+    // The upper fill closes along the lower series' line rather than the baseline.
+    const fills = paths(r.svg).filter(([, , rest]) => rest.includes('url(#g'))
+    expect(fills).toHaveLength(2)
+    const ys = (d: string) => [...d.matchAll(/[ML]?([\d.]+) ([\d.]+)/g)].map((m) => Number(m[2]))
+    const lowerTop = Math.min(...ys(fills[0]![1]!))
+    expect(Math.max(...ys(fills[1]![1]!))).toBeCloseTo(lowerTop, 0)
+    expect(r.lines.join('\n')).toContain('Σ total')
+    // One series is a plain area.
+    expect(ok(chart('AreaChart', { labels, series: four.slice(0, 1) })).svg).not.toContain('>stacked<')
+  })
+
+  it('draws natural curves by default, straight lines when asked', () => {
+    const props = { labels: months, series }
+    for (const type of ['LineChart', 'AreaChart']) {
+      const natural = paths(ok(chart(type, props)).svg).filter(([, , rest]) => rest.includes('stroke='))
+      expect(natural.length).toBeGreaterThan(0)
+      for (const [, d] of natural) expect(d).toContain('C')
+      const linear = ok(chart(type, { ...props, variant: 'linear' }))
+      for (const [, d] of paths(linear.svg)) expect(d).not.toContain('C')
+      expect(linear.svg).toMatch(/[> ]linear<\/text>/)
+    }
+  })
+
+  it('starts line charts at zero, like every other value axis', () => {
+    const r = ok(
+      chart('LineChart', {
+        labels: months,
+        series: [{ category: 'v', values: [100, 110, 105, 120, 118, 125] }],
+      }),
+    )
+    expect(r.svg).toMatch(/text-anchor="end" fill="#bdbdbd">0<\/text>/)
+  })
+
+  it('keeps the first x label clear of the lowest y tick', () => {
+    for (const type of ['LineChart', 'BarChart', 'AreaChart']) {
+      for (const xLabel of [undefined, 'Month']) {
+        const r = ok(chart(type, { labels: months, series, xLabel }))
+        expect(textY(r.svg, 'Jan') - textY(r.svg, '0')).toBeGreaterThanOrEqual(12)
+        if (xLabel) expect(textY(r.svg, 'Month') - textY(r.svg, 'Jan')).toBeGreaterThanOrEqual(12)
+        expect(textY(r.svg, 'Jan')).toBeLessThanOrEqual(chartSize(r.svg).height - 6)
+      }
+    }
+    const s = ok(chart('ScatterChart', SAMPLES.ScatterChart!)).svg
+    const lowestY = Math.max(
+      ...[...s.matchAll(/y="([\d.]+)" text-anchor="end"/g)].map((m) => Number(m[1])),
+    )
+    const xTicks = [...s.matchAll(/y="([\d.]+)" text-anchor="middle" fill="#bdbdbd">[\d.]+</g)]
+    expect(Number(xTicks[0]![1]) - lowestY).toBeGreaterThanOrEqual(12)
+  })
+
+  it('draws scatter points at radius 4 on a grid both ways', () => {
+    const s = ok(chart('ScatterChart', SAMPLES.ScatterChart!)).svg
+    expect(s).toContain('r="4"')
+    const vertical = [...s.matchAll(/<line x1="([\d.]+)" y1="[\d.]+" x2="([\d.]+)"/g)].filter(
+      (m) => m[1] === m[2],
+    )
+    expect(vertical.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('honours the height prop of bar, line and area charts', () => {
+    for (const type of ['BarChart', 'LineChart', 'AreaChart']) {
+      expect(chartSize(ok(chart(type, { labels: months, series })).svg).height).toBe(190)
+      const tall = ok(chart(type, { labels: months, series, height: 400 }))
+      expect(chartSize(tall.svg)).toEqual({ width: 480, height: 300 })
+      expect(chartSize(ok(chart(type, { labels: months, series, height: 40 })).svg).height).toBe(130)
+    }
+    expect(
+      chartSize(chart('BarChart', [months, series, 'grouped', '', '', 300] as never)!.svg).height,
+    ).toBe(225)
+    // Other charts are unaffected by a previous call.
+    expect(chartSize(ok(chart('PieChart', SAMPLES.PieChart!)).svg).height).toBe(190)
+    expect(chartSize('<svg/>')).toEqual({ width: 480, height: 190 })
+  })
+
+  it('draws a larger radar outline without value labels on its spokes', () => {
+    const r = ok(chart('RadarChart', SAMPLES.RadarChart!))
+    expect(chartSize(r.svg).height).toBe(230)
+    expect(r.svg).toMatch(/<polygon points="[^"]+" fill="none" stroke="#f6f6f6" stroke-width="2"/)
+    // The first spoke (x = 240) carries points only; ring values sit to its left.
+    expect(r.svg).not.toMatch(/<text x="24\d(\.\d)?"[^>]*fill="#bdbdbd"/)
+    // The top point of a value at the scale's maximum is 80 from the centre.
+    expect(r.svg).toMatch(/<polygon points="240,46 /)
+    expect(ok(chart('RadarChart', { ...SAMPLES.RadarChart, variant: 'area' })).svg).toContain(
+      'fill-opacity',
+    )
+  })
+
+  it('tells series apart without colour from the third on', () => {
+    const labels = ['x', 'y', 'z']
+    const line = ok(chart('LineChart', { labels, series: four })).svg
+    // Two dashed lines and their two legend swatches.
+    expect(line.match(/stroke-dasharray/g)?.length).toBe(4)
+    expect(line).toContain('<polygon') // triangle markers for the fourth series
+    // Legend swatches are a line with a marker, not a 3px dot.
+    expect(line).not.toMatch(/<circle cx="[^"]+" cy="15" r="3"/)
+    const bar = ok(chart('BarChart', { labels, series: four, variant: 'stacked' })).svg
+    expect(bar).toContain('<pattern id="h2"')
+    expect(bar).toContain('fill="url(#h3)"')
+    expect(bar).toMatch(/<rect x="[^"]+" y="10" width="9" height="9" rx="2" fill="url\(#h2\)"/)
+    const scatter = ok(
+      chart('ScatterChart', {
+        datasets: ['a', 'b', 'c'].map((name, i) => ({ name, points: [{ x: i, y: i }] })),
+      }),
+    ).svg
+    expect(scatter).toMatch(/<rect [^>]*fill-opacity="0\.7"/) // square points for the third set
+  })
+
+  it('labels radial values as values, not shares of a total', () => {
+    const r = ok(chart('RadialChart', SAMPLES.RadialChart!))
+    expect(r.svg).not.toMatch(/%<\/text>/)
+    expect(r.svg).toContain('>72</text>')
+    expect(r.svg).toContain('max 90')
+    expect(r.lines.join('\n')).toContain('of max')
+  })
+
+  it('draws a single stacked bar only as tall as its legend needs', () => {
+    const r = ok(chart('SingleStackedBarChart', SAMPLES.SingleStackedBarChart!))
+    expect(chartSize(r.svg).height).toBeLessThan(140)
   })
 })
 

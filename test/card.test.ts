@@ -148,3 +148,52 @@ it('pages the same with or without a status line', () => {
   // Only the post beside the answer follows the conversation's height.
   expect(JSON.stringify(noisy.answer.slice(3))).toBe(JSON.stringify(quiet.answer.slice(3)))
 })
+
+it('sizes a chart by its own proportions and keeps it, its margins and a heading in view', async () => {
+  const { chart } = await import('../src/charts')
+  const months = ['Jan', 'Feb', 'Mar']
+  const series = [{ category: 'Units', values: [3, 5, 4] }]
+  const frame = (svg: string) => ({
+    blocks: [
+      { kind: 'text', tone: 'heading', text: 'Units' } as const,
+      { kind: 'chart' as const, svg, lines: [] },
+    ],
+    controls: [],
+    streaming: false,
+    loading: false,
+  })
+  const style = (d: ReturnType<typeof draw>) =>
+    JSON.stringify(d.answer).match(/padding-top:max\(110px, min\(([^;]*)\)\);background:url/)![1]
+  const tallSvg = chart('BarChart', { labels: months, series, height: 400 })!.svg
+  const plainSvg = chart('BarChart', { labels: months, series })!.svg
+  // 480×300 in a 635px column is 397px tall: more than a 386px Console has room for.
+  const known = draw({ frame: frame(tallSvg), height: 386 })
+  expect(style(known)).toBe('397px, 256px, calc(100vh - 190px)')
+  expect(known.pages).toBe(1)
+  expect(style(draw({ frame: frame(tallSvg) }))).toBe('397px, calc(100vh - 190px)')
+  expect(style(draw({ frame: frame(plainSvg) }))).toBe('251px, calc(100vh - 190px)')
+})
+
+it('right-aligns numbers in tables, header included', () => {
+  const frame = {
+    blocks: [
+      {
+        kind: 'table' as const,
+        rows: [
+          { Name: 'Bolts', Qty: 5 },
+          { Name: 'Nuts', Qty: 12 },
+        ],
+      },
+    ],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const cells = JSON.stringify(draw({ frame }).answer)
+  const td = (content: string) =>
+    cells.match(new RegExp(`\\["td",\\{"style":"([^"]*)"\\},"${content}"\\]`))![1]
+  expect(td('12')).toContain('text-align:right')
+  expect(td('Qty')).toContain('text-align:right')
+  expect(td('Nuts')).not.toContain('text-align')
+  expect(td('Name')).not.toContain('text-align')
+})
