@@ -30,10 +30,13 @@
 }
 body {
   margin: 0;
-  min-height: 100svh;
+  padding: 0 var(--gutter) var(--gutter);
+}
+/* The first screen is the hero alone. The gallery starts below it. */
+.hero {
+  min-height: calc(100svh - var(--gutter));
   display: grid;
   grid-template-rows: auto 1fr;
-  padding: 0 var(--gutter) var(--gutter);
 }
 header,
 nav,
@@ -230,6 +233,9 @@ kbd {
   body {
     padding-bottom: 10px;
   }
+  .hero {
+    min-height: calc(100svh - 10px);
+  }
   /* Whatever the header and the border leave, so the page never scrolls. */
   canvas {
     width: min(33vw, 61svh, calc(100svh - 72px));
@@ -299,4 +305,74 @@ kbd {
   .state {
     margin-inline: auto;
   }
+}
+
+.gallery {
+  padding: clamp(56px, 9svh, 120px) 0 24px;
+}
+.gallery h2 {
+  margin: 0;
+  font-size: clamp(30px, 3.6vw, 64px);
+  font-weight: 480;
+  letter-spacing: -0.06em;
+}
+.gallery > p {
+  max-width: 62ch;
+  margin: 14px 0 34px;
+  color: #a8a8a8;
+  font-size: clamp(14px, 1.05vw, 18px);
+  line-height: 1.5;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 18px;
+}
+/* One component: its name, then the screen the Console draws for it. */
+.component {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  min-width: 0;
+}
+.component .name {
+  display: flex;
+  justify-content: space-between;
+  font:
+    500 13px Mono,
+    monospace;
+  color: #8b8b8b;
+}
+.component .name b {
+  color: #f6f6f6;
+  font-weight: 500;
+}
+.component .shot {
+  flex: 1;
+  min-height: 120px;
+  overflow: hidden;
+  background: #101010;
+  border: 1px solid #2a2a2a;
+  border-radius: 14px;
+  padding: 16px 18px;
+  color: #f7f7f6;
+  font:
+    15px/1.45 system-ui,
+    sans-serif;
+  transition: border-color 0.15s;
+}
+.component:hover .shot,
+.component:focus-visible .shot {
+  border-color: #8b8b8b;
+}
+/* Inside a preview, DevTools' clickable objects are inline boxes. */
+.shot .object {
+  display: inline-flex;
+  vertical-align: baseline;
+}
+.shot .clickable {
+  padding-left: 14px;
 }

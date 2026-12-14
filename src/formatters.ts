@@ -69,6 +69,12 @@ export function headerOf(object: unknown): JsonML | null {
   return typeof entry.header === 'function' ? entry.header() : entry.header
 }
 
+/** Whether DevTools would draw the object as a clickable disclosure, with its ▸. */
+export function isClickable(object: unknown): boolean {
+  const entry = object && typeof object === 'object' ? entries.get(object) : undefined
+  return !!(entry?.open || entry?.body)
+}
+
 /** Called whenever DevTools formats one of our objects. Returns an unsubscribe function. */
 export function onFormatted(watcher: () => void) {
   watchers.add(watcher)

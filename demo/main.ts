@@ -3,6 +3,7 @@ import { version } from '../package.json'
 import { knot } from './knot'
 import './style.css'
 import './console'
+import './gallery'
 
 const install = document.querySelector('button')!
 const label = install.querySelector('span')!
