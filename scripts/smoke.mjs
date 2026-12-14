@@ -98,7 +98,11 @@ try {
   await send('site traffic')
   await page.waitForFunction(() => window.ui.frame.streaming)
   await key('Escape')
-  await page.waitForFunction(() => !window.ui.source && !window.ui.frame.streaming)
+  // Stopping returns to the screen the request replaced, filter and all.
+  await page.waitForFunction(
+    () => window.ui.source.includes('LineChart') && !window.ui.frame.streaming,
+  )
+  assert.equal(await page.evaluate(() => window.ui.state.$pro), true)
   await send('book a workshop')
   await ready('submit')
   await key('ArrowUp')
