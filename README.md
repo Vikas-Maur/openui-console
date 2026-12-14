@@ -82,7 +82,7 @@ The function sends the OpenUI system prompt from the reference library, plus a s
 Run `npm run build` and `npm pack` in this repository, then install the resulting tarball in your app. The package is not published to the npm registry.
 
 ```sh
-npm install /path/to/openui-console-0.6.3.tgz
+npm install /path/to/openui-console-0.6.4.tgz
 ```
 
 The following example runs in a browser ES module. It uses the same chat renderer as the demo, with a local OpenUI program that changes a counter. In the Console, run `await chat.ask('Counter')`, then `await chat.ask('Add one')`. To use the keyboard, click the document body once in this dedicated example page.
