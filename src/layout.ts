@@ -511,12 +511,16 @@ export function layout(
     )
     for (const [i, row] of data.entries())
       for (const [j, col] of cols.entries()) {
-        // Named for a person, by column and row: "Quantity · a".
-        const id = [str(col.header || col.key) || 'Column ' + (j + 1), str(row?.id ?? i + 1)].join(' · ')
+        // A key to type, such as stock.a.qty, labelled for a person by column and row: "Quantity · a".
+        const id = [name, row?.id ?? i, col.key ?? j].join('.')
+        const label = [str(col.header || col.key) || 'Column ' + (j + 1), str(row?.id ?? i + 1)].join(
+          ' · ',
+        )
         const value = row?.values?.[j]
         const choices = options(col)
         const edit: Field = {
           name: id,
+          label,
           value,
           display: str(shown(col, value)),
           options: choices.length ? choices.map((o) => str(o?.label ?? o?.value)) : undefined,

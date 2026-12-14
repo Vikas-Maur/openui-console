@@ -131,8 +131,10 @@ try {
   await send('portfolio')
   await ready('returns')
   await send('performance')
-  await send('fund fees')
+  // The first accordion item starts open, and pressing it closes it.
   assert.match(screen(), /0\.15% per year/)
+  await send('fund fees')
+  assert.doesNotMatch(screen(), /0\.15% per year/)
   await send('api health')
   await page.waitForFunction(() => window.ui.frame.loading)
   await ready('west')

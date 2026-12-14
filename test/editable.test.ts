@@ -11,7 +11,7 @@ const source = `root = EditableTable("items", [
 ])`
 
 const fields = (ui: ReturnType<typeof createConsoleUI>) =>
-  ui.frame.controls.filter((c) => c.field).map((c) => [c.id, c.field!.display])
+  ui.frame.controls.filter((c) => c.field).map((c) => [c.field!.label, c.field!.display])
 
 it('names each editable cell by its column header and row, with its value', () => {
   const ui = createConsoleUI({ frameOnly: true })
@@ -24,8 +24,9 @@ it('names each editable cell by its column header and row, with its value', () =
     ['Quantity · b', '12'],
     ['Status · b', 'Done'],
   ])
-  // No internal ids anywhere a person reads.
-  expect(JSON.stringify(ui.frame.blocks)).not.toContain('items.a')
+  // Ids stay short keys to type, such as items.a.qty = 7. Only the labels are shown.
+  expect(ui.frame.controls.filter((c) => c.field).map((c) => c.id)).toContain('items.a.qty')
+  expect(JSON.stringify(ui.frame.blocks.filter((b) => b.kind !== 'control'))).not.toContain('items.a')
   // The table shows option labels and keeps numbers as numbers.
   const table = ui.frame.blocks.find((b) => b.kind === 'table')
   expect(table).toMatchObject({
@@ -34,22 +35,25 @@ it('names each editable cell by its column header and row, with its value', () =
       { Item: 'Nuts', Quantity: 12, Status: 'Done' },
     ],
   })
-  expect(ui.frame.controls.find((c) => c.id === 'Status · a')!.field!.options).toEqual(['To do', 'Done'])
+  expect(ui.frame.controls.find((c) => c.id === 'items.a.status')!.field!.options).toEqual([
+    'To do',
+    'Done',
+  ])
 })
 
 it('edits, validates and saves editable cells', async () => {
   const onAction = vi.fn()
   const ui = createConsoleUI({ frameOnly: true, onAction })
   ui.render(source)
-  ui.fill('Quantity · a', '7')
+  ui.fill('items.a.qty', '7')
   expect(fields(ui)).toContainEqual(['Quantity · a', '7'])
-  expect(() => ui.fill('Quantity · b', 'many')).toThrow('Enter a number')
+  expect(() => ui.fill('items.b.qty', 'many')).toThrow('Enter a number')
   // A select takes either the label or the stored value.
-  ui.fill('Status · a', 'Done')
+  ui.fill('items.a.status', 'Done')
   expect(fields(ui)).toContainEqual(['Status · a', 'Done'])
-  ui.fill('Status · b', 'todo')
+  ui.fill('items.b.status', 'todo')
   expect(fields(ui)).toContainEqual(['Status · b', 'To do'])
-  expect(() => ui.fill('Status · b', 'Lost')).toThrow('Choose a listed value')
+  expect(() => ui.fill('items.b.status', 'Lost')).toThrow('Choose a listed value')
   await ui.click('items.save')
   const saved = onAction.mock.calls.at(-1)![0].formState.items.items.value
   expect(saved).toEqual([
