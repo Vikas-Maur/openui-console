@@ -7,6 +7,7 @@ import {
   type ChipVariant,
   type Control,
   type ControlLook,
+  type Frame,
   type Run,
   type Tone,
 } from './layout'
@@ -15,6 +16,7 @@ import {
   clip,
   glyph,
   keyboardHint,
+  listRows,
   listStart,
   spacerAbove,
   type Screen,
@@ -548,24 +550,27 @@ function items(s: CardScreen, on: CardActions, add: Add, width: number): number 
     add(['div', { style: 'padding:14px 0 0 13px;line-height:0' }, ...tiles.flatMap((t) => [t, ' '])])
     // Tiles are about 74px a row, two to a row when there is room.
     const perRow = width >= 2 * tile + 40 ? 2 : 1
-    return 14 + Math.ceil(list.length / perRow) * (s.landscape ? 74 : 108)
+    return 14 + Math.ceil(list.length / perRow) * (s.landscape ? 86 : 108)
   }
-  const start = listStart(s.focus, list.length)
-  const table: JsonML = ['table', { style: 'border-collapse:separate;border-spacing:0 5px' }]
-  list.slice(start, start + 8).forEach((item, i) => {
+  const rows = listRows(s.landscape ? s.height : undefined)
+  const start = listStart(s.focus, list.length, rows)
+  const table: JsonML = ['table', { style: 'border-collapse:separate;border-spacing:0 6px' }]
+  list.slice(start, start + rows).forEach((item, i) => {
     const focused = s.focus === start + i
     table.push([
       'tr',
       {},
       [
         'td',
-        { style: 'padding:0 0 0 13px' },
+        // Rows as tall as their chips, so neighbours never overlap.
+        { style: 'padding:0 0 0 13px;line-height:36px' },
         button(
           [
             'span',
             {
               style: `background:${focused ? white : '#191919'};color:${focused ? ink : white};border:1px solid ${focused ? white : '#2a2a2a'};border-radius:7px;padding:7px 13px 7px 23px;font:500 15px ${sans};white-space:nowrap;${cover}`,
             },
+            hideTriangle(focused ? white : '#191919'),
             keyBadge(s.hints?.['i:' + (start + i)], focused),
             item.label,
           ],
@@ -576,9 +581,9 @@ function items(s: CardScreen, on: CardActions, add: Add, width: number): number 
     ])
   })
   add(table)
-  if (list.length > 8)
+  if (list.length > rows)
     add(['div', { style: `color:${muted};font:13px ${mono}` }, `${list.length} matches · ↑ ↓ for more`])
-  return Math.min(8, list.length) * 42 + (list.length > 8 ? 20 : 0)
+  return Math.min(rows, list.length) * 42 + (list.length > rows ? 20 : 0)
 }
 
 /** About how many lines of chips fit in a width. */
@@ -597,6 +602,42 @@ function chipLines(labels: string[], width: number, badges = false) {
 }
 
 /** Pages of the answer in a wide dock, for the pager and the keyboard. */
+/**
+ * The answer alone, as the card draws it, for showing outside DevTools. Its
+ * buttons are the card's own and do nothing when clicked outside the Console.
+ */
+export function preview(frame: Frame, width: number): JsonML {
+  const screen: CardScreen = {
+    frame,
+    active: false,
+    prompt: '',
+    input: '',
+    cursor: 0,
+    focus: -1,
+    choice: 0,
+    status: '',
+    previousPrompt: '',
+    sourceView: false,
+    page: 0,
+    mode: 'standard',
+    landscape: false,
+    hasHistory: false,
+    hasSource: false,
+    home: false,
+    maxWidth: width,
+  }
+  const parts: JsonML[] = []
+  const none = () => {}
+  blocks(
+    screen,
+    { item: none, control: none, edit: none, command: none },
+    (...items) => parts.push(...items),
+    false,
+    width,
+  )
+  return ['div', { style: `color:${white};font:15px ${sans};line-height:1.45` }, ...parts]
+}
+
 export interface Paging {
   page: number
   pages: number

@@ -114,7 +114,11 @@ const ui = createConsoleChat({
           request === templates[name].title.toLowerCase(),
       ) ||
       (!followUp && reply.patch !== undefined) ||
-      (!followUp && !reply.unmatched && request.split(/\s+/).length <= 3)
+      (!followUp &&
+        !reply.unmatched &&
+        // A greeting deserves a real answer when a model is there.
+        !/^(hi|hello|hey)\b/.test(request) &&
+        request.split(/\s+/).length <= 3)
     if (live && !local) {
       const answer = await generate(text, followUp ? previous : '', signal)
       if (answer) return answer

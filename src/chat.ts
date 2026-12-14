@@ -1,7 +1,7 @@
 import { createConsoleUI, catalog, type Options, type Control } from './index'
 import { card, cardSpacer, type CardActions } from './card'
 import { onFormatted, registerFormatter, wasFormatted } from './formatters'
-import { listStart, screen, printScreen, spacerAbove, type ScreenItem } from './screen'
+import { listRows, listStart, screen, printScreen, spacerAbove, type ScreenItem } from './screen'
 import { calloutMark } from './layout'
 
 export interface Reply {
@@ -247,8 +247,11 @@ export function createConsoleChat(options: ChatOptions) {
     if (sourceView) return []
     const items = palette()
     if (items) {
-      const start = items[0]?.glyph ? 0 : listStart(focus, items.length)
-      const end = items[0]?.glyph ? items.length : start + 8
+      // As many rows as the card shows, so every number is on screen.
+      const view = options.viewport?.()
+      const rows = listRows(view?.landscape ? view.height : undefined)
+      const start = items[0]?.glyph ? 0 : listStart(focus, items.length, rows)
+      const end = items[0]?.glyph ? items.length : start + rows
       return items.slice(start, end).map((item, i) => ({
         id: 'i:' + (start + i),
         label: item.label,

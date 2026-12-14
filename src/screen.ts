@@ -89,8 +89,11 @@ const badge = (x: number, y: number, key: string, on: boolean) =>
   rect(x, y, key.length * 9 + 9, 19, on ? '#d4d4d4' : '#2c2c2c', 4) +
   text(x + 4.5, y + 14, key, 13, on ? ink : white, 600, mono)
 /** The first of at most eight visible list items, keeping the focused one in view. */
-export const listStart = (focus: number, count: number) =>
-  Math.min(Math.max(0, focus - 3), Math.max(0, count - 8))
+export const listStart = (focus: number, count: number, rows = 8) =>
+  Math.min(Math.max(0, focus - Math.floor(rows / 2) + 1), Math.max(0, count - rows))
+/** How many list rows fit beside the conversation in a Console this tall. */
+export const listRows = (consoleHeight?: number) =>
+  consoleHeight ? Math.max(3, Math.min(8, Math.floor((consoleHeight - 130) / 42))) : 8
 /** A choice's mark with its space, or ⊘ for one that cannot be picked. */
 const markOf = (c: Choice) => (c.disabled ? '⊘ ' : choiceMark(c) ? choiceMark(c) + ' ' : '')
 const width = 512,
@@ -527,14 +530,15 @@ export function screen(s: Screen) {
  * Console stays scrolled to the newest message, which covers everything logged
  * before it, and scrolling up steps through earlier screens without gaps.
  * Chrome reports neither size to the page. The host's guess at the Console's
- * height sizes the spacer. Without one, `vh` is the only measure, and it is the
- * whole DevTools window, page included, so the spacer is far taller. It errs a
- * little tall either way, so an earlier screen never peeks in above.
+ * height sizes the spacer, erring short so the newest screen's bottom is never
+ * cut off. Without a guess, such as before DevTools opens, `vh` is the only
+ * measure, and inside DevTools it is the whole browser window, so half of it
+ * stands in for the Console.
  */
 export const spacerAbove = (content: string, consoleHeight?: number) =>
   consoleHeight
-    ? `padding-top:max(0px, calc(${Math.round(consoleHeight) - 8}px - ${content}))`
-    : `padding-top:max(0px, calc(100vh - 60px - ${content}))`
+    ? `padding-top:max(0px, calc(${Math.round(consoleHeight) - 40}px - ${content}))`
+    : `padding-top:max(0px, calc(50vh - ${content}))`
 export function printScreen(
   out: Pick<Console, 'log'>,
   picture: ReturnType<typeof screen>,

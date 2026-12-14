@@ -59,6 +59,16 @@ export function formattable(header: JsonML | (() => JsonML), open?: () => void):
   return token
 }
 
+/**
+ * What DevTools would draw for an object, without marking it as drawn. For
+ * showing the same output outside DevTools, such as a preview on a page.
+ */
+export function headerOf(object: unknown): JsonML | null {
+  const entry = object && typeof object === 'object' ? entries.get(object) : undefined
+  if (!entry) return null
+  return typeof entry.header === 'function' ? entry.header() : entry.header
+}
+
 /** Called whenever DevTools formats one of our objects. Returns an unsubscribe function. */
 export function onFormatted(watcher: () => void) {
   watchers.add(watcher)
