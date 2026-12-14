@@ -340,7 +340,7 @@ describe('OpenUI defaults and legibility', () => {
     const bar = ok(chart('BarChart', { labels, series: four, variant: 'stacked' })).svg
     expect(bar).toContain('<pattern id="h2"')
     expect(bar).toContain('fill="url(#h3)"')
-    expect(bar).toMatch(/<rect x="[^"]+" y="10" width="9" height="9" rx="2" fill="url\(#h2\)"/)
+    expect(bar).toMatch(/<rect x="[^"]+" y="11.5" width="9" height="9" rx="2" fill="url\(#h2\)"/)
     const scatter = ok(
       chart('ScatterChart', {
         datasets: ['a', 'b', 'c'].map((name, i) => ({ name, points: [{ x: i, y: i }] })),

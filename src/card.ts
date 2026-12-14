@@ -125,6 +125,20 @@ const keyBadge = (key: string | undefined, on: boolean): JsonML | string =>
 // as a small marker. A click anywhere on the button still opens it.
 const cover = 'margin-left:-17px'
 const blockCover = 'margin:-18px 10px 10px -13px'
+/**
+ * A tile's ▸ lands 13 to 27px from its left and 8 to 22px from its top. A
+ * patch in the tile's colour covers it, on a line of no height moved to the
+ * ▸ by its margins. DevTools makes a nested object a flex box, so the patch's
+ * own margins cancel its size.
+ */
+const tileCover = (background: string, contentLeft: number, top: number): JsonML => [
+  'div',
+  { style: `line-height:0;font-size:0;margin:${9 - top}px 0 ${top - 9}px` },
+  hideTriangle(
+    background,
+    `font-size:0;line-height:0;padding:0 0 15px 14px;margin:0 ${contentLeft - 27}px -15px ${13 - contentLeft}px`,
+  ),
+]
 // A destructive button's red, on the dark card and on the white focus fill.
 const red = '#ff7b72',
   darkRed = '#b42318'
@@ -181,15 +195,16 @@ const under = (text: string, style = `color:${muted};font-size:14px`): JsonML =>
  * too and paints later, so a small one in the button's colour covers it. It
  * takes no room: its margins cancel its width.
  */
-function hideTriangle(background: string): JsonML {
+function hideTriangle(
+  background: string,
+  style = 'padding:9px 0 5px 14px;margin:0 7px 0 -21px',
+): JsonML {
   return [
     'object',
     {
       object: formattable([
         'span',
-        {
-          style: `background:${background};padding:9px 0 5px 14px;margin:0 7px 0 -21px;font-size:14px;line-height:14px`,
-        },
+        { style: `background:${background};font-size:14px;line-height:14px;${style}` },
         '\u200b',
       ]),
     },
@@ -414,12 +429,35 @@ export function card(s: CardScreen, on: CardActions): { view: object } & Paging 
   let paging: Paging = { page: 0, pages: 1, height: 0 }
   if (s.items) paging.height = items(s, on, content, mainWidth)
   else paging = blocks(s, on, content, wide, mainWidth, room)
+  if (s.frame.streaming && !s.frame.blocks.length && !s.items) paging.height += waiting(content)
   if (!wide) panel.push(...top, ...middle, ...bottom)
   else panel.push(...columns(sideWidth, top, topHeight, bottom, bottomHeight, main))
   // The whole card: its padding and border, and the taller of its columns.
   const sides = topHeight + bottomHeight
   const height = 34 + (wide ? Math.max(sides, paging.height) : sides + paging.height)
   return { view: formattable(panel), ...paging, height }
+}
+
+/**
+ * Before a reply's first line: grey bars where a heading and text will be,
+ * as the picture draws them, so the answer side is not an empty hole.
+ */
+function waiting(add: Add): number {
+  const bar = (rest: number, tall: number, below: number): JsonML => [
+    'div',
+    {
+      style: `background:#1c1c1c;border-radius:6px;padding-top:${tall}px;margin:0 ${rest}% ${below}px 0;line-height:0;font-size:0`,
+    },
+  ]
+  add([
+    'div',
+    { style: 'padding-top:8px' },
+    bar(55, 26, 16),
+    bar(12, 14, 10),
+    bar(30, 14, 10),
+    bar(45, 14, 16),
+  ])
+  return 136
 }
 
 /** Split text at spaces into lines of at most these many characters, then clip. */
@@ -522,7 +560,9 @@ function items(s: CardScreen, on: CardActions, add: Add, width: number): number 
       const fg = focused ? ink : white
       const icon = svg(40, 32, `<g transform="translate(1 1)">${glyph(item.glyph, fg)}</g>`)
       const key = s.hints?.['i:' + i] ?? String(i + 1)
-      const look = `background:${focused ? white : '#1a1a1a'} ${icon} ${s.landscape ? '18px center' : '16px 16px'} / 40px 32px no-repeat;color:${fg};border:1px solid ${focused ? white : edge};border-radius:10px;white-space:nowrap;${blockCover}`
+      // The glyph sits right of the ▸ DevTools puts in the corner, which a
+      // patch in the tile's colour covers.
+      const look = `background:${focused ? white : '#1a1a1a'} ${icon} ${s.landscape ? '28px center' : '16px 22px'} / 40px 32px no-repeat;color:${fg};border:1px solid ${focused ? white : edge};border-radius:10px;white-space:nowrap;${blockCover}`
       const number = s.hints?.['i:' + i]
         ? keyBadge(key, focused)
         : ([
@@ -533,8 +573,9 @@ function items(s: CardScreen, on: CardActions, add: Add, width: number): number 
       const header: JsonML = s.landscape
         ? [
             'div',
-            { style: `${look};padding:0 18px 0 76px;font:550 18px ${sans};line-height:64px` },
-            strut(tile - 96),
+            { style: `${look};padding:0 18px 0 84px;font:550 18px ${sans};line-height:64px` },
+            strut(tile - 104),
+            tileCover(focused ? white : '#1a1a1a', 85, 1),
             item.label,
             right(64, '', number),
           ]
@@ -542,15 +583,16 @@ function items(s: CardScreen, on: CardActions, add: Add, width: number): number 
             'div',
             { style: `${look};padding:14px 16px 12px;font:550 16px ${sans}` },
             strut(tile - 34),
+            tileCover(focused ? white : '#1a1a1a', 17, 15),
             right(0, '', number),
-            ['div', { style: 'padding-top:40px' }, item.label],
+            ['div', { style: 'padding-top:46px' }, item.label],
           ]
       return button(header, () => on.item(item, i))
     })
     add(['div', { style: 'padding:14px 0 0 13px;line-height:0' }, ...tiles.flatMap((t) => [t, ' '])])
     // Tiles are about 74px a row, two to a row when there is room.
     const perRow = width >= 2 * tile + 40 ? 2 : 1
-    return 14 + Math.ceil(list.length / perRow) * (s.landscape ? 86 : 108)
+    return 14 + Math.ceil(list.length / perRow) * (s.landscape ? 86 : 114)
   }
   const rows = listRows(s.landscape ? s.height : undefined)
   const start = listStart(s.focus, list.length, rows)

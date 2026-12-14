@@ -139,8 +139,8 @@ function rows(s: Screen) {
           76,
           (on ? ring(0, 0, inner, 66, 9) : '') +
             rect(0, 0, inner, 66, on ? white : '#1a1a1a', 9, edge) +
-            `<g transform="translate(18 17)">${glyph(item.glyph, fg)}</g>` +
-            text(76, 39, clip(item.label, 31), 18, fg, 550) +
+            `<g transform="translate(28 17)">${glyph(item.glyph, fg)}</g>` +
+            text(84, 39, clip(item.label, 31), 18, fg, 550) +
             (s.hints?.['i:' + i]
               ? badge(inner - 38, 24, s.hints['i:' + i], on)
               : text(inner - 20, 39, String(i + 1), 15, on ? ink : muted, 400, mono, 'end')),
@@ -154,16 +154,16 @@ function rows(s: Screen) {
           const x = j * 241,
             on = s.focus === i + j,
             fg = on ? ink : white
-          if (on) pair += ring(x, 0, 231, 87, 10)
-          pair += rect(x, 0, 231, 87, on ? white : '#1a1a1a', 10, on ? white : edge)
-          pair += `<g transform="translate(${x + 15} 12)">${glyph(item.glyph, fg)}</g>`
-          pair += text(x + 15, 69, clip(item.label, 21), 16, fg, 550)
+          if (on) pair += ring(x, 0, 231, 93, 10)
+          pair += rect(x, 0, 231, 93, on ? white : '#1a1a1a', 10, on ? white : edge)
+          pair += `<g transform="translate(${x + 15} 18)">${glyph(item.glyph, fg)}</g>`
+          pair += text(x + 15, 75, clip(item.label, 21), 16, fg, 550)
           const key = s.hints?.['i:' + (i + j)]
           pair += key
             ? badge(x + 214 - key.length * 9 - 9, 12, key, on)
             : text(x + 214, 26, '0' + (i + j + 1), 12, on ? '#555' : '#898989', 500, mono, 'end')
         }
-        add(97, pair, s.focus === i || s.focus === i + 1 ? s.focus : undefined)
+        add(103, pair, s.focus === i || s.focus === i + 1 ? s.focus : undefined)
       }
     } else {
       const start = listStart(s.focus, s.items.length)
@@ -187,6 +187,17 @@ function rows(s: Screen) {
       }
     }
     return rows
+  }
+  // Before a reply's first line, the bars the card draws.
+  if (s.frame.streaming && !s.frame.blocks.length) {
+    add(8, '')
+    for (const [share, tall, below] of [
+      [0.45, 26, 16],
+      [0.88, 14, 10],
+      [0.7, 14, 10],
+      [0.55, 14, 16],
+    ])
+      add(tall + below, rect(0, 0, Math.round(inner * share), tall, '#1c1c1c', 6))
   }
   const controls = new Map(s.frame.controls.map((control, i) => [control.id, i]))
   let actionWidth = 0
