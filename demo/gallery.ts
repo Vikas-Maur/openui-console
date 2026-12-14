@@ -29,6 +29,7 @@ function toDom(node: JsonML | string): Node {
 
 function build() {
   const names = Object.keys(catalog)
+  const wide = matchMedia('(min-width: 760px)').matches
   for (const name of names) {
     let source: string
     try {
@@ -50,7 +51,11 @@ function build() {
     label.append(title, hint)
     const shot = document.createElement('div')
     shot.className = 'shot'
-    shot.append(toDom(preview(ui.frame, 300)))
+    // A chart takes two columns where there are two, so its labels stay
+    // readable instead of shrinking with a 300px tile.
+    const chart = wide && ui.frame.blocks.some((block) => block.kind === 'chart')
+    if (chart) tile.classList.add('wide')
+    shot.append(toDom(preview(ui.frame, chart ? 560 : 300)))
     tile.append(label, shot)
     tile.addEventListener('click', () => {
       const host = window as unknown as { ui?: { component(name: string): unknown } }

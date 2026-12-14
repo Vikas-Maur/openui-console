@@ -374,7 +374,13 @@ kbd {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
+  grid-auto-flow: dense;
   gap: 18px;
+}
+@media (min-width: 760px) {
+  .component.wide {
+    grid-column: span 2;
+  }
 }
 /* One component: its name, then the screen the Console draws for it. */
 .component {
