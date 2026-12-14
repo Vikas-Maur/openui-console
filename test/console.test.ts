@@ -275,3 +275,15 @@ it('shows a switch as on or off, not as a choice', () => {
   const choice = ui.frame.controls[0].field!.choices![0]
   expect(choice).toMatchObject({ label: 'Maintenance mode', selected: false, toggle: true })
 })
+
+it('renders a program again with the values the person had changed', async () => {
+  const { ui } = setup()
+  ui.render(examples.Traffic)
+  await ui.click('monthly')
+  expect(ui.state.$range).toBe('30d')
+  const saved = ui.snapshot()
+  ui.render(examples.Laptops)
+  ui.render(examples.Traffic, saved)
+  expect(ui.state.$range).toBe('30d')
+  expect(ui.frame.blocks.some((b) => b.kind === 'table' && b.rows[0].Visitors === 25430)).toBe(true)
+})

@@ -28,6 +28,12 @@ export interface Options extends RendererCallbacks {
   onFrame?: (frame: Frame) => void
 }
 
+/** A program's changed values: its `$state` and unsaved field drafts. */
+export interface Snapshot {
+  state: Record<string, unknown>
+  local: Map<string, unknown>
+}
+
 export function createConsoleUI(options: Options = {}) {
   const out = options.console ?? console
   const print = printer(out, options.interactive, options.beforeSnapshot)
@@ -133,10 +139,15 @@ export function createConsoleUI(options: Options = {}) {
     clear()
     runtime = makeRuntime()
   }
-  function render(program: string) {
+  function render(program: string, saved?: Snapshot) {
     start()
     source = program
     paint(true)
+    if (!saved || !view) return
+    // Put back what the person changed: $state values and unsaved field drafts.
+    for (const [key, value] of Object.entries(saved.state)) view.store.set(key, value)
+    for (const [key, value] of saved.local) local.set(key, value)
+    paint()
   }
   function patch(program: string) {
     if (streaming) throw new Error('Finish the current stream before editing')
@@ -252,6 +263,10 @@ export function createConsoleUI(options: Options = {}) {
     },
     get state() {
       return view?.store.getSnapshot() ?? {}
+    },
+    /** What the person changed in this program, for `render(source, saved)` later. */
+    snapshot(): Snapshot {
+      return { state: { ...(view?.store.getSnapshot() ?? {}) }, local: new Map(local) }
     },
     mode(next: Mode) {
       if (!['compact', 'standard', 'wide'].includes(next)) throw new Error('Unknown display mode')
