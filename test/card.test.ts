@@ -461,3 +461,15 @@ it('counts hint lines in the height, so fields with long hints page', () => {
   expect(draw({ frame: frame(''), height: 386 }).pages).toBe(1)
   expect(draw({ frame: frame('a short description'), height: 386 }).pages).toBeGreaterThan(1)
 })
+
+it('holds the answer side with grey bars until a reply draws its first line', () => {
+  const bars = (frame: Partial<CardScreen['frame']>) =>
+    (
+      JSON.stringify(
+        draw({ frame: { blocks: [], controls: [], streaming: false, loading: false, ...frame } }).tree,
+      ).match(/background:#1c1c1c;border-radius:6px/g) ?? []
+    ).length
+  expect(bars({ streaming: true })).toBe(4)
+  expect(bars({ streaming: false })).toBe(0)
+  expect(bars({ streaming: true, blocks: [{ kind: 'text', tone: 'heading', text: 'Answer' }] })).toBe(0)
+})

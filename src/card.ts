@@ -195,7 +195,10 @@ const under = (text: string, style = `color:${muted};font-size:14px`): JsonML =>
  * too and paints later, so a small one in the button's colour covers it. It
  * takes no room: its margins cancel its width.
  */
-function hideTriangle(background: string, style = 'padding:9px 0 5px 14px;margin:0 7px 0 -21px'): JsonML {
+function hideTriangle(
+  background: string,
+  style = 'padding:9px 0 5px 14px;margin:0 7px 0 -21px',
+): JsonML {
   return [
     'object',
     {
@@ -426,12 +429,35 @@ export function card(s: CardScreen, on: CardActions): { view: object } & Paging 
   let paging: Paging = { page: 0, pages: 1, height: 0 }
   if (s.items) paging.height = items(s, on, content, mainWidth)
   else paging = blocks(s, on, content, wide, mainWidth, room)
+  if (s.frame.streaming && !s.frame.blocks.length && !s.items) paging.height += waiting(content)
   if (!wide) panel.push(...top, ...middle, ...bottom)
   else panel.push(...columns(sideWidth, top, topHeight, bottom, bottomHeight, main))
   // The whole card: its padding and border, and the taller of its columns.
   const sides = topHeight + bottomHeight
   const height = 34 + (wide ? Math.max(sides, paging.height) : sides + paging.height)
   return { view: formattable(panel), ...paging, height }
+}
+
+/**
+ * Before a reply's first line: grey bars where a heading and text will be,
+ * as the picture draws them, so the answer side is not an empty hole.
+ */
+function waiting(add: Add): number {
+  const bar = (rest: number, tall: number, below: number): JsonML => [
+    'div',
+    {
+      style: `background:#1c1c1c;border-radius:6px;padding-top:${tall}px;margin:0 ${rest}% ${below}px 0;line-height:0;font-size:0`,
+    },
+  ]
+  add([
+    'div',
+    { style: 'padding-top:8px' },
+    bar(55, 26, 16),
+    bar(12, 14, 10),
+    bar(30, 14, 10),
+    bar(45, 14, 16),
+  ])
+  return 136
 }
 
 /** Split text at spaces into lines of at most these many characters, then clip. */

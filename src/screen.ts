@@ -188,6 +188,17 @@ function rows(s: Screen) {
     }
     return rows
   }
+  // Before a reply's first line, the bars the card draws.
+  if (s.frame.streaming && !s.frame.blocks.length) {
+    add(8, '')
+    for (const [share, tall, below] of [
+      [0.45, 26, 16],
+      [0.88, 14, 10],
+      [0.7, 14, 10],
+      [0.55, 14, 16],
+    ])
+      add(tall + below, rect(0, 0, Math.round(inner * share), tall, '#1c1c1c', 6))
+  }
   const controls = new Map(s.frame.controls.map((control, i) => [control.id, i]))
   let actionWidth = 0
   for (const block of s.frame.blocks) {
