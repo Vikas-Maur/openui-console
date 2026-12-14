@@ -138,6 +138,17 @@ it('draws clickable buttons in place when DevTools formats objects', async () =>
   expect(views.at(-1)!.text).toContain('What would you like to see?')
 })
 
+it('offers History and Source as soon as the first answer is done', async () => {
+  const { ui, views } = devtools()
+  ui.menu()
+  await ui.ask('BarChart')
+  const buttons = () => views.at(-1)!.buttons.map(([name]) => name)
+  // The answer draws before it joins the history. The finished screen still offers it.
+  expect(buttons()).toEqual(expect.arrayContaining(['History', 'Source']))
+  await ui.ask('compare laptops')
+  expect(buttons()).toEqual(expect.arrayContaining(['‹ Back', 'History', 'Source']))
+})
+
 it('edits text, picks options and steps sliders by clicking', async () => {
   const { ui, views, click } = devtools()
   await ui.ask('book a workshop')

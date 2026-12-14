@@ -398,6 +398,8 @@ export function createConsoleChat(options: ChatOptions) {
       page +
       '/' +
       backStack.length +
+      // The card's History and Source buttons are not in the picture.
+      (clickable === true ? (history.length > 0 ? 'h' : '') + (ui.source ? 's' : '') : '') +
       picture.svg
     if (!force && last === signature) return
     last = signature
