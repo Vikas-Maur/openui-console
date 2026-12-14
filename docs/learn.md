@@ -8,7 +8,7 @@ Open the [demo](../README.md#run-the-demo) in desktop Chrome and press **Ctrl Sh
 
 Type `` ask`compare laptops` `` at Chrome's native prompt. To see the live keyboard experience, click the page once, type **compare laptops** and press Enter. That gives the host page keyboard focus. Chrome doesn't expose DevTools keystrokes to page scripts.
 
-[console.ts](../demo/console.ts) wires the demo to [chat.ts](../src/chat.ts). The chat checks for a local command or a matching control, then asks the configured responder for a program. [requests.ts](../demo/requests.ts) can combine examples and create charts from supplied data. For laptops it selects the [comparison template](../demo/examples.ts). It streams the statements in keyboard mode. At the native prompt it prints a completed screen to preserve existing logs.
+[console.ts](../demo/console.ts) wires the demo to [chat.ts](../src/chat.ts). The chat checks for a local command or a matching control, then asks the configured responder for a program. [requests.ts](../demo/requests.ts) can combine examples and create charts from supplied data. For laptops it selects the [comparison template](../demo/examples.ts). It streams the statements, whether you clicked a tile or used the keyboard.
 
 Press Down twice, then Enter. Type **/source** to inspect the program.
 
@@ -146,6 +146,10 @@ An async generator returns pieces over time. The first chunk names `h` and `t` b
 The stream loop buffers text through a newline and checks whether the expression is balanced. The final pass accepts a last line without a newline. OpenUI’s streaming parser resolves the available references. [stream.ts](../src/stream.ts) also tracks which statements depend on missing values. The header can appear while the table is waiting for prices. Without this check the runtime could return a valid-looking one-column table, and the console would keep both versions.
 
 During streaming the printer counts matching blocks from the previous frame. This matters when an earlier sibling arrives late. If the previous frame contained B and the next contains A, B, the printer adds A once. If the next contains A, B, B, it adds the second B. After the stream finishes, ordinary interactions compare blocks by their position. Use `ui.replay()` whenever you want a full snapshot in source order.
+
+The chat goes one step further, because it redraws whole frames. When the unfinished statement is prose, such as a `TextContent` or a `MarkDownRenderer` inside a card, it draws that prose up to the last whole word, followed by a caret. Half-written numbers and lists still wait for their line. If a chunk ends between two arguments, the last drawable version stays on screen, so nothing blinks out. Models send text in bursts, so the chat also passes the stream through `smooth()`, which releases whole words on a steady 60 ms beat and speeds up whenever it falls behind. Blank lines in Markdown become paragraph gaps, and a paragraph that follows another one gets the same space.
+
+Before the first chunk arrives, the screen already quotes the request and says it is thinking. Streaming no longer depends on keyboard focus, so a template clicked in DevTools streams too.
 
 Controls stay locked during generation. Starting a new render supersedes stale chunks. If the iterator throws, the renderer discards the partial form. The host supplying a network stream still owns network cancellation.
 

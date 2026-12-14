@@ -1,4 +1,4 @@
-import { parseExpression, split, tokenize, walkAST } from '@openuidev/lang-core'
+import { autoClose, parseExpression, split, tokenize, walkAST } from '@openuidev/lang-core'
 
 /**
  * The core parser drops unresolved children. A Table([a,b]) with just "a"
@@ -24,4 +24,48 @@ export function pendingStatements(source: string, unresolved: string[]): Set<str
     for (const id of dependents.get(name) ?? []) waiting.add(id)
   }
   return waiting
+}
+
+// Components whose arguments are prose, so a partial string reads as unfinished text.
+const prose = new Set([
+  'TextContent',
+  'MarkDownRenderer',
+  'CardHeader',
+  'InlineHeader',
+  'Callout',
+  'TextCallout',
+  'Text',
+  'BoldText',
+  'Label',
+])
+
+/** Whether the text ends inside a string that is an argument of a prose component. */
+function insideProse(text: string) {
+  const calls: string[] = []
+  let quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quoted) {
+      if (c === '\\') i++
+      else if (c === '"') quoted = false
+    } else if (c === '"') quoted = true
+    else if (c === '(')
+      calls.push(/([A-Za-z_]\w*)\s*$/.exec(text.slice(Math.max(0, i - 40), i))?.[1] ?? '')
+    else if (c === '[' || c === '{') calls.push('')
+    else if (c === ')' || c === ']' || c === '}') calls.pop()
+  }
+  return quoted && prose.has(calls.at(-1) ?? '')
+}
+
+/**
+ * The statement still arriving, closed so it parses, when the cut falls inside
+ * prose, even prose nested in a card. It ends on a whole word followed by a
+ * caret. Anything else, such as a half-written number or list, waits for its line.
+ */
+export function growingText(tail: string): string {
+  if (!/^\s*[A-Za-z_]\w*\s*=/.test(tail)) return ''
+  // Never end on half a word or half an escape sequence.
+  const partial = tail.replace(/\S+$/, '').replace(/\\+$/, (s) => (s.length % 2 ? s.slice(1) : s))
+  if (!partial.trim() || !insideProse(partial)) return ''
+  return autoClose(partial.trimEnd() + ' ▍').text
 }

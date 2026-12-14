@@ -100,7 +100,10 @@ export function printer(
       previous = []
       lastControls = ''
     }
-    const keys = frame.blocks.map((b) => JSON.stringify(b))
+    // Paragraph spacing depends on the neighbour, so it is not part of a block's identity.
+    const keys = frame.blocks.map((b) =>
+      JSON.stringify(b.kind === 'text' ? { ...b, gap: undefined } : b),
+    )
     // A later forward reference can insert a block before an existing one.
     // Count matching rows while streaming, preserving intentional duplicates.
     const available = new Map<string, number>()

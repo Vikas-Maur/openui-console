@@ -5,7 +5,7 @@ import {
   type RendererView,
   type ToolProviderInput,
 } from '@openuidev/lang-core/runtime'
-import { pendingStatements } from './stream'
+import { growingText, pendingStatements } from './stream'
 import { layout, type Frame } from './layout'
 import { library } from './library'
 import { printer, type ConsoleTarget, type Mode } from './output'
@@ -76,17 +76,17 @@ export function createConsoleUI(options: Options = {}) {
     }
     return rt
   }
-  function paint(reset = false) {
-    let result = runtime.render(source, streaming)
+  function paint(reset = false, program = source) {
+    let result = runtime.render(program, streaming)
     // Mount/commit seeds $state and query defaults. Read again before logging:
     // unlike a DOM renderer we cannot take an incorrect first value back.
     runtime.mount()
     runtime.commit()
-    result = runtime.render(source, streaming)
+    result = runtime.render(program, streaming)
     runtime.commit()
     view = result.view
     const pending = streaming
-      ? pendingStatements(source, runtime.getParseResult()?.meta.unresolved ?? [])
+      ? pendingStatements(program, runtime.getParseResult()?.meta.unresolved ?? [])
       : undefined
     frame = layout(result.tree.root, view, local, result.tree.isQueryLoading, pending)
     const generation = revision
@@ -149,20 +149,37 @@ export function createConsoleUI(options: Options = {}) {
     streaming = true
     let buffer = '',
       boundary = 0,
-      first = true
+      first = true,
+      shown = '',
+      // The last drawable form of the statement still arriving, and where it starts.
+      held = '',
+      heldAt = -1
     try {
       for await (const chunk of chunks) {
         if (generation !== revision) return
         buffer += chunk
         // Commit complete lines only. The parser still resolves forward references.
-        if (!chunk.includes('\n')) continue
         const end = buffer.lastIndexOf('\n') + 1
-        if (end > boundary && !autoClose(buffer.slice(boundary, end)).wasIncomplete) {
+        if (
+          chunk.includes('\n') &&
+          end > boundary &&
+          !autoClose(buffer.slice(boundary, end)).wasIncomplete
+        ) {
           source = buffer.slice(0, end)
           boundary = end
-          paint(first)
-          first = false
         }
+        // A frame-only host redraws whole frames, so it can also show the
+        // paragraph that is still arriving.
+        // Between two arguments the statement is briefly not drawable. Keep
+        // its last drawable form until the next one, so nothing blinks out.
+        const growing = options.frameOnly ? growingText(buffer.slice(boundary)) : ''
+        if (growing) [held, heldAt] = [growing, boundary]
+        else if (heldAt !== boundary) held = ''
+        const program = source + held
+        if (program === shown) continue
+        shown = program
+        paint(first, program)
+        first = false
       }
     } catch (error) {
       // A failed transport must never unlock a partial form or run a pending query.
@@ -251,4 +268,4 @@ export function createConsoleUI(options: Options = {}) {
   }
 }
 
-export { createConsoleChat, type ChatOptions, type Reply } from './chat'
+export { createConsoleChat, smooth, type ChatOptions, type Reply } from './chat'

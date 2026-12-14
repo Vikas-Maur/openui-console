@@ -95,12 +95,26 @@ const ui = createConsoleChat({
     const reply: Reply = replyFor(text, previous)
     // Follow-ups to a generated program also go back to the model.
     const followUp = !!previous && previous.trim() === liveSource
-    if (live && (reply.unmatched || (followUp && (reply.patch !== undefined || !reply.source)))) {
+    // Keyword matching is for the offline demo. With a model available, keep
+    // only what is clearly local: a template, a pasted program, an edit to a
+    // local template or a short command such as "traffic". "How black holes
+    // form" is a question for the model, not the form template.
+    const request = text.trim().toLowerCase()
+    const local =
+      /^root\s*=/.test(request) ||
+      templateNames.some(
+        (name) =>
+          request === templates[name].prompt.toLowerCase() ||
+          request === templates[name].title.toLowerCase(),
+      ) ||
+      (!followUp && reply.patch !== undefined) ||
+      (!followUp && !reply.unmatched && request.split(/\s+/).length <= 3)
+    if (live && !local) {
       const answer = await generate(text, followUp ? previous : '', signal)
       if (answer) return answer
     }
     if (reply.patch || !reply.source) return reply
-    return { source: ui.isActive() ? chunks(reply.source, signal) : reply.source }
+    return { source: chunks(reply.source, signal) }
   },
   tools: {
     health: async ({ region }) => {

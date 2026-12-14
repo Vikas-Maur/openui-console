@@ -311,9 +311,10 @@ function blocks(s: CardScreen, on: CardActions, add: Add, wide: boolean, width: 
               ? '!  '
               : ''
         const size = block.tone === 'heading' || block.tone === 'metric' ? 36 : 23
-        put('text', (w) => size * Math.ceil((block.text.length * 8.5) / Math.max(200, w)), [
+        const gap = block.gap ? 10 : 0
+        put('text', (w) => gap + size * Math.ceil((block.text.length * 8.5) / Math.max(200, w)), [
           'div',
-          { style: tones[block.tone] ?? '' },
+          { style: (tones[block.tone] ?? '') + (gap ? `;padding-top:${gap}px` : '') },
           prefix + block.text,
         ])
       }

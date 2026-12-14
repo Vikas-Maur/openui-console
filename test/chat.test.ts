@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { createConsoleChat, type ChatOptions } from '../src'
+import { smooth } from '../src/chat'
 import { replyFor, templates, templateNames } from '../demo/requests'
 
 function setup(respond: ChatOptions['respond'] = replyFor) {
@@ -341,10 +342,13 @@ it('disposes an outstanding request before a late reply can draw', async () => {
       new Promise((resolve) => setTimeout(() => resolve({ source: 'root = TextContent("late")' }), 15)),
   )
   const task = ui.ask('query')
+  // The request is quoted at once. Nothing draws after destroy.
+  const drawn = log.mock.calls.length
   ui.destroy()
   await task
+  await new Promise((resolve) => setTimeout(resolve, 30))
   expect(ui.source).toBe('')
-  expect(log).not.toHaveBeenCalled()
+  expect(log).toHaveBeenCalledTimes(drawn)
 })
 
 it('presses on-screen targets with hint keys and shows the keys only while typing is possible', async () => {
@@ -440,4 +444,54 @@ it('takes the keyboard when the page gains focus', () => {
   expect(ui.isActive()).toBe(true)
   host.dispatchEvent(new Event('blur'))
   expect(ui.isActive()).toBe(false)
+})
+
+it('streams prose word by word with a caret and keeps paragraph breaks', async () => {
+  const program =
+    'root = Stack([intro])\nintro = MarkDownRenderer("First paragraph about stars and their long lives.\\n\\nSecond paragraph about **collapse**.\\n- one item")\n'
+  async function* tokens() {
+    for (let i = 0; i < program.length; i += 9) yield program.slice(i, i + 9)
+  }
+  const { ui, log } = setup(async () => ({ source: tokens() }))
+  await ui.ask('stars')
+  const pictures = log.mock.calls
+    .map((call) => String(call[1]).match(/base64,([\w+/=]+)/)?.[1])
+    .filter(Boolean)
+    .map((data) => Buffer.from(data!, 'base64').toString())
+  // Some frame shows the paragraph part written, ending on a whole word and a caret.
+  expect(pictures.some((svg) => /First[^<]* ▍</.test(svg))).toBe(true)
+  expect(pictures.some((svg) => /\w▍|▍\w/.test(svg))).toBe(false)
+  expect(ui.source).not.toContain('▍')
+  expect(ui.frame.blocks).toEqual([
+    { kind: 'text', tone: 'text', text: 'First paragraph about stars and their long lives.' },
+    { kind: 'text', tone: 'text', text: 'Second paragraph about collapse.', gap: true },
+    { kind: 'text', tone: 'text', text: '•  one item' },
+  ])
+})
+
+it('quotes the request and says it is thinking before the first chunk', async () => {
+  let release = () => {}
+  const { ui, svg } = setup(
+    () => new Promise((resolve) => (release = () => resolve({ source: 'root = TextContent("ok")' }))),
+  )
+  ui.menu()
+  const task = ui.ask('a quiet request')
+  expect(svg()).toContain('a quiet request')
+  expect(svg()).toContain('Thinking…')
+  expect(svg()).toContain('Streaming…')
+  expect(svg()).not.toContain('What would you like to see?')
+  release()
+  await task
+  expect(svg()).not.toContain('Thinking…')
+  expect(ui.frame.blocks[0]).toMatchObject({ text: 'ok' })
+})
+
+it('smooths bursts into whole words without losing text', async () => {
+  const text = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu'
+  const pieces: string[] = []
+  for await (const piece of smooth([text], undefined, { perSecond: 200, tick: 1, catchUp: 100 }))
+    pieces.push(piece)
+  expect(pieces.join('')).toBe(text)
+  expect(pieces.length).toBeGreaterThan(3)
+  for (const piece of pieces.slice(0, -1)) expect(piece).toMatch(/[\s,)\]]$/)
 })

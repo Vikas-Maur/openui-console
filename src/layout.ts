@@ -17,7 +17,8 @@ export type Tone =
   | 'rule'
   | 'metric'
 export type Block =
-  | { kind: 'text'; text: string; tone: Tone }
+  /** `gap` starts a new paragraph, with space above it. */
+  | { kind: 'text'; text: string; tone: Tone; gap?: boolean }
   | { kind: 'table'; rows: Record<string, string | number>[] }
   | { kind: 'image'; url: string; alt: string }
   | { kind: 'chart'; svg: string; lines: string[] }
@@ -49,6 +50,59 @@ const words = (...values: unknown[]) =>
 const variant = (v: string): Tone =>
   v === 'danger' || v === 'error' ? 'error' : v === 'success' || v === 'warning' ? v : 'accent'
 
+// Icon names are for an icon font. The console shows a monochrome symbol.
+const symbols: [RegExp, string][] = [
+  [/check|done|success/, '✓'],
+  [/^x$|x-circle|circle-x|close|cancel|ban/, '✕'],
+  [/alert|warning|shield|danger/, '!'],
+  [/info|help/, 'ⓘ'],
+  [/star/, '★'],
+  [/heart/, '♥'],
+  [/arrow-right|chevron-right/, '→'],
+  [/arrow-left|chevron-left/, '←'],
+  [/arrow-up|trending-up|rise/, '↑'],
+  [/arrow-down|trending-down|fall/, '↓'],
+  [/zap|bolt|flash/, 'ϟ'],
+  [/plus/, '+'],
+  [/minus/, '−'],
+]
+export const symbol = (name: unknown) => {
+  const key = typeof name === 'string' ? name.toLowerCase() : ''
+  return symbols.find(([pattern]) => pattern.test(key))?.[1] ?? '•'
+}
+
+/**
+ * Markdown as display lines. Blank lines separate paragraphs, wrapped lines
+ * join, list items keep their own line with a bullet, and inline marks drop.
+ */
+export function markdown(source: string) {
+  const parts: { text: string; heading: boolean; gap: boolean }[] = []
+  let gap = false,
+    open = false
+  for (const raw of source.split('\n')) {
+    const text = raw.trim()
+    if (!text) {
+      gap = parts.length > 0
+      open = false
+      continue
+    }
+    const heading = /^#{1,6}\s/.test(text)
+    const item = /^([-*+]|\d+[.)])\s/.test(text)
+    const clean = text
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^[-*+]\s+/, '•  ')
+      .replace(/\*\*(.+?)\*\*|__(.+?)__/g, '$1$2')
+      .replace(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=[\s.,;:!?)]|$)/g, '$1$2')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    if (open && !heading && !item) parts.at(-1)!.text += ' ' + clean
+    else parts.push({ text: clean, heading, gap: gap || (heading && parts.length > 0) })
+    gap = false
+    open = !heading
+  }
+  return parts
+}
+
 /** Build one display list. Both the native console and optional playground read it. */
 export function layout(
   root: ElementNode | null,
@@ -59,9 +113,14 @@ export function layout(
 ): Frame {
   const blocks: Block[] = []
   const controls: Control[] = []
-  function line(value: unknown, tone: Tone = 'text') {
+  /** A paragraph right after another one gets the same space as a blank line. */
+  const afterProse = () => {
+    const last = blocks.at(-1)
+    return last?.kind === 'text' && last.tone === 'text'
+  }
+  function line(value: unknown, tone: Tone = 'text', gap = false) {
     const text = str(value)
-    if (text) blocks.push({ kind: 'text', text, tone })
+    if (text) blocks.push(gap ? { kind: 'text', text, tone, gap } : { kind: 'text', text, tone })
   }
   function image(src: unknown, alt: string) {
     // No network requests from generated code. Only local raster data can become CSS.
@@ -236,9 +295,11 @@ export function layout(
         line(p.title ?? p.heading, type === 'CardHeader' ? 'heading' : 'subheading')
         line(p.subtitle ?? p.description, 'muted')
         break
-      case 'TextContent':
-        line(p.text, p.size?.includes('large') ? 'metric' : p.size === 'small' ? 'muted' : 'text')
+      case 'TextContent': {
+        const tone = p.size?.includes('large') ? 'metric' : p.size === 'small' ? 'muted' : 'text'
+        line(p.text, tone, tone === 'text' && afterProse())
         break
+      }
       case 'Text':
       case 'BoldText':
         line(words(p.value ?? p.text, p.subtext), type === 'BoldText' ? 'subheading' : 'text')
@@ -246,13 +307,12 @@ export function layout(
       case 'Label':
         line(p.text, 'subheading')
         break
-      case 'MarkDownRenderer':
-        for (const s of str(p.textMarkdown).split('\n'))
-          line(
-            s.replace(/^#+\s+/, '').replace(/\*\*(.*?)\*\*/g, '$1'),
-            s.startsWith('#') ? 'subheading' : 'text',
-          )
+      case 'MarkDownRenderer': {
+        const first = afterProse()
+        for (const [i, part] of markdown(str(p.textMarkdown)).entries())
+          line(part.text, part.heading ? 'subheading' : 'text', i > 0 ? part.gap : first)
         break
+      }
       case 'CodeBlock':
         line(p.language, 'muted')
         line(p.codeString, 'code')
@@ -265,16 +325,19 @@ export function layout(
         line(list(p.tags).map(str).join('  ·  '), 'tag')
         break
       case 'Tag':
-        line(words(props(p.icon).name, p.text), p.variant ? variant(p.variant) : 'tag')
+        line(
+          words(props(p.icon).name ? symbol(props(p.icon).name) : '', p.text),
+          p.variant ? variant(p.variant) : 'tag',
+        )
         break
       case 'Separator':
         line('────────────', 'rule')
         break
       case 'Icon':
-        line(p.name, 'accent')
+        line(symbol(p.name), 'accent')
         break
       case 'IconText':
-        line(words(props(p.icon).name, p.title, p.subtitle))
+        line(words(symbol(props(p.icon).name), p.title, p.subtitle))
         break
       case 'ImageText':
       case 'ImageTextLarge':

@@ -126,6 +126,37 @@ describe('streaming regressions', () => {
     ])
     expect(out.log.mock.calls.map((c) => c[2])).toEqual(['B', 'A', 'B'])
   })
+  it('grows prose in a frame-only host without blanking between arguments', async () => {
+    const program = [
+      'root = Stack([intro, facts])',
+      'intro = Card([',
+      '  CardHeader("Black holes", "How they form"),',
+      '  TextContent("A massive star runs out of fuel and its core collapses.", "default"),',
+      '  MarkDownRenderer("Gravity wins.\\n\\nNothing escapes the event horizon.")',
+      '], "card")',
+      'facts = TextContent("Fact: they bend light.")',
+    ].join('\n')
+    const counts: number[] = []
+    const texts: string[] = []
+    const ui = createConsoleUI({
+      frameOnly: true,
+      onFrame: (frame) => {
+        counts.push(frame.blocks.length)
+        texts.push(frame.blocks.map((b) => ('text' in b ? b.text : '')).join(' | '))
+      },
+    })
+    async function* chunks() {
+      for (let i = 0; i < program.length; i += 7) yield program.slice(i, i + 7)
+    }
+    await ui.stream(chunks())
+    // Text appears a word at a time, with a caret, and never disappears again.
+    expect(texts.some((t) => /A massive star[^|]* ▍/.test(t))).toBe(true)
+    for (let i = 1; i < counts.length; i++) expect(counts[i]).toBeGreaterThanOrEqual(counts[i - 1])
+    expect(texts.at(-1)).toBe(
+      'Black holes | How they form | A massive star runs out of fuel and its core collapses. | Gravity wins. | Nothing escapes the event horizon. | Fact: they bend light.',
+    )
+    expect(ui.source).toBe(program)
+  })
   it('waits for balanced multiline expressions and locks controls mid-stream', async () => {
     const { ui, out } = setup()
     async function* chunks() {

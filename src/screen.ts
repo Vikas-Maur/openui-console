@@ -180,6 +180,7 @@ function rows(s: Screen) {
     if (block.kind !== 'control' || block.input) actionWidth = 0
     if (block.kind === 'text') {
       const { tone, text: value } = block
+      if (block.gap) add(10, '')
       if (tone === 'rule') add(13, rect(0, 6, inner, 1, edge))
       else if (tone === 'heading' || tone === 'metric') lines(value, 34, 23, white, 'system-ui', 600)
       else if (tone === 'code') lines(value, 53, 14, white, mono)

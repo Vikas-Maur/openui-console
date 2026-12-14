@@ -40,6 +40,74 @@ type Target = { id: string; label: string; detail: string; run: () => unknown }
 /** Single digits for up to nine targets, otherwise two digits: 11–19, 21–29… */
 const hintKey = (i: number, count: number) =>
   count <= 9 ? String(i + 1) : String(Math.floor(i / 9) + 1) + String((i % 9) + 1)
+/**
+ * Models send text in bursts. Release it in whole words at a steady pace, so
+ * the screen reads as it is written. The pace rises with the backlog, so the
+ * screen never trails the model by more than about `catchUp` seconds.
+ */
+export async function* smooth(
+  source: AsyncIterable<string> | Iterable<string>,
+  signal?: AbortSignal,
+  { perSecond = 650, catchUp = 0.7, tick = 60 } = {},
+) {
+  let backlog = '',
+    done = false,
+    failure: { error: unknown } | undefined,
+    wake: (() => void) | undefined
+  const iterator =
+    Symbol.asyncIterator in source
+      ? source[Symbol.asyncIterator]()
+      : (source as Iterable<string>)[Symbol.iterator]()
+  void (async () => {
+    try {
+      for (;;) {
+        const next = await iterator.next()
+        if (next.done || signal?.aborted) break
+        backlog += next.value
+        wake?.()
+      }
+    } catch (error) {
+      failure = { error }
+    } finally {
+      done = true
+      wake?.()
+    }
+  })()
+  try {
+    for (;;) {
+      if (failure) throw failure.error
+      if (signal?.aborted) return
+      if (!backlog) {
+        if (done) return
+        await new Promise<void>((resolve) => (wake = resolve))
+        wake = undefined
+        continue
+      }
+      let n = Math.ceil((Math.max(perSecond, backlog.length / catchUp) * tick) / 1000)
+      // Finish the word, unless it is unusually long.
+      const rest = backlog.slice(n).search(/[\s,)\]]/)
+      if (rest >= 0 && rest < 24) n += rest + 1
+      else if (rest < 0 && done && backlog.length - n < 24) n = backlog.length
+      // More text can arrive while the consumer holds this piece.
+      const piece = backlog.slice(0, n)
+      yield piece
+      backlog = backlog.slice(piece.length)
+      if (backlog || !done) await new Promise((resolve) => setTimeout(resolve, tick))
+    }
+  } finally {
+    // Stop reading a source nobody will see.
+    if (!done) void iterator.return?.()
+  }
+}
+// Values a model got wrong. The renderer skips them and draws the rest.
+const skipped = new Set(['type-mismatch', 'excess-args', 'null-required', 'missing-required'])
+/** One readable line. Skipped values are summarised; anything else is shown as is. */
+function describeErrors(errors: { code: string; message: string; component?: string }[]) {
+  if (!errors.every((e) => skipped.has(e.code))) return errors[0].message
+  const where = [...new Set(errors.map((e) => e.component).filter(Boolean))].slice(0, 2)
+  const count = errors.length === 1 ? 'an invalid value' : errors.length + ' invalid values'
+  return `Skipped ${count}${where.length ? ' in ' + where.join(' and ') : ''}. /source shows the program.`
+}
 /** "name: value" lines for the form a button submitted, so the model sees what was entered. */
 function formValues(name?: string, state?: Record<string, unknown>) {
   const fields = name ? state?.[name] : undefined
@@ -73,6 +141,8 @@ export function createConsoleChat(options: ChatOptions) {
   let editing: Control | undefined
   let typing: ReturnType<typeof setTimeout> | undefined
   let job: AbortController | undefined
+  /** A request waiting for its first frame: what to quote, and where it started. */
+  let waiting: { prompt: string; home: boolean; blank: boolean } | undefined
   let keysController: AbortController | undefined
   // Whether DevTools drew our last formatted object. Unknown until we try.
   let clickable: boolean | undefined =
@@ -110,16 +180,34 @@ export function createConsoleChat(options: ChatOptions) {
       }
     },
     onError(errors) {
-      if (errors.length) status = errors[0].message
+      if (errors.length) status = describeErrors(errors)
       options.onError?.(errors)
     },
     onFrame(frame) {
       options.onFrame?.(frame)
       if (!frame.loading && !frame.streaming && focus >= frame.controls.length) select()
       home = false
-      if (!frame.streaming || active) draw()
+      waiting = undefined
+      if (frame.streaming) streamDraw()
+      else draw()
     },
   })
+  // Each drawing appends a frame to the console. While streaming, draw at a
+  // steady pace instead of once per chunk. DevTools formats a clickable screen
+  // more slowly than a picture, so that one draws less often.
+  let streamTimer: ReturnType<typeof setTimeout> | undefined,
+    lastDraw = 0
+  function streamDraw() {
+    if (streamTimer) return
+    const gap = clickable === true ? 160 : 90
+    streamTimer = setTimeout(
+      () => {
+        streamTimer = undefined
+        draw()
+      },
+      Math.max(0, lastDraw + gap - Date.now()),
+    )
+  }
   function palette(): Item[] | undefined {
     if (sourceView) return
     if (!editing && input.startsWith('/')) {
@@ -221,23 +309,34 @@ export function createConsoleChat(options: ChatOptions) {
   function draw(force = false) {
     clearTimeout(typing)
     typing = undefined
-    const items = palette()
+    clearTimeout(streamTimer)
+    streamTimer = undefined
+    lastDraw = Date.now()
+    const items = waiting ? undefined : palette()
     const frame: typeof ui.frame = sourceView
       ? {
           ...ui.frame,
           controls: [],
           blocks: [{ kind: 'text', tone: 'code', text: ui.source || 'No program yet.' }],
         }
-      : ui.frame
+      : waiting
+        ? {
+            ...(waiting.blank ? { blocks: [], controls: [] } : ui.frame),
+            streaming: true,
+            loading: false,
+          }
+        : ui.frame
     const title = sourceView
       ? 'OpenUI source'
-      : input.startsWith('/') && !editing
-        ? 'Commands and components'
-        : browsingHistory
-          ? 'Recent requests'
-          : home
-            ? 'What would you like to see?'
-            : ''
+      : waiting
+        ? ''
+        : input.startsWith('/') && !editing
+          ? 'Commands and components'
+          : browsingHistory
+            ? 'Recent requests'
+            : home
+              ? 'What would you like to see?'
+              : ''
     const {
       landscape,
       maxWidth,
@@ -248,7 +347,7 @@ export function createConsoleChat(options: ChatOptions) {
       landscape,
       frame,
       active,
-      prompt,
+      prompt: waiting?.prompt ?? prompt,
       input: visibleInput,
       cursor,
       focus,
@@ -257,7 +356,7 @@ export function createConsoleChat(options: ChatOptions) {
       status,
       items,
       title,
-      previousPrompt,
+      previousPrompt: waiting ? prompt : previousPrompt,
       sourceView,
       page,
       mode: ui.displayMode,
@@ -398,7 +497,8 @@ export function createConsoleChat(options: ChatOptions) {
     job = undefined
     if (ui.frame.streaming) dispose()
     reset()
-    home = !ui.source
+    home = waiting ? waiting.home : !ui.source
+    waiting = undefined
     status = 'Stopped.'
     draw()
   }
@@ -495,6 +595,11 @@ export function createConsoleChat(options: ChatOptions) {
     }
     return send(request)
   }
+  /** Leave the waiting screen. With nothing drawn, go back to where the request started. */
+  function settle() {
+    if (waiting) home = waiting.home
+    waiting = undefined
+  }
   /** Ask the model, skipping commands and label matching. `shown` is what the screen quotes. */
   async function send(request: string, shown = request) {
     stop()
@@ -503,31 +608,40 @@ export function createConsoleChat(options: ChatOptions) {
     job = current
     try {
       const response = options.respond(request, ui.source, current.signal)
-      if (response instanceof Promise && active) {
-        status = 'Waiting for a response…'
+      // Quote the request right away. A follow-up keeps the current screen.
+      if (response instanceof Promise) {
+        waiting = { prompt: shown, home, blank: home || !ui.source }
+        status = 'Thinking…'
         draw()
       }
       const answer = await response
       if (current.signal.aborted) return
-      status = answer.message ?? ''
       if (answer.source !== undefined || answer.patch !== undefined) {
         previousPrompt = prompt
         prompt = shown
         home = false
+        const streamed = answer.patch === undefined && typeof answer.source !== 'string'
+        // A streamed answer shows its message once it is complete.
+        status = streamed ? '' : (answer.message ?? '')
+        if (!streamed) waiting = undefined
         if (answer.patch !== undefined) ui.patch(answer.patch)
         else if (typeof answer.source === 'string') ui.render(answer.source)
-        else if (answer.source) await ui.stream(answer.source)
+        else if (answer.source) await ui.stream(smooth(answer.source, current.signal))
         if (current.signal.aborted) return
         if (ui.source && !ui.errors.length) {
           history.unshift({ prompt, source: ui.source })
           history.splice(25)
         }
       }
+      settle()
+      status = answer.message ?? ''
       // Done, so the final screen can offer hint keys.
       if (job === current) job = undefined
       draw()
     } catch (e) {
-      if (!current.signal.aborted) error(e)
+      if (current.signal.aborted) return
+      settle()
+      error(e)
     } finally {
       if (job === current) job = undefined
     }
@@ -764,6 +878,7 @@ export function createConsoleChat(options: ChatOptions) {
       unwatch()
       rechecks.forEach(clearTimeout)
       clearTimeout(typing)
+      clearTimeout(streamTimer)
       active = false
       keysController?.abort()
       job?.abort()
