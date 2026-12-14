@@ -13,6 +13,7 @@ const tones: Record<Tone, string> = {
   muted: 'color:#898989',
   accent: 'font-weight:bold',
   metric: 'font-size:16px;font-weight:bold',
+  strong: 'font-weight:bold',
   warning: 'font-weight:bold;text-decoration:underline',
   error: 'font-weight:bold;text-decoration:underline',
   success: 'font-weight:bold',

@@ -189,7 +189,8 @@ function rows(s: Screen) {
       else if (['success', 'warning', 'error', 'accent', 'tag'].includes(tone)) {
         const prefix = tone === 'success' ? '✓  ' : tone === 'warning' || tone === 'error' ? '!  ' : ''
         lines(prefix + value, 48, 16, white, 'system-ui', 550)
-      } else lines(value, 48, 16, white, 'system-ui', tone === 'subheading' ? 600 : 400)
+      } else
+        lines(value, 48, 16, white, 'system-ui', tone === 'subheading' || tone === 'strong' ? 600 : 400)
     } else if (block.kind === 'chart') {
       if (s.mode === 'compact') for (const line of block.lines) lines(line, 53, 14, muted, mono)
       else

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { card, type CardScreen } from '../src/card'
 import { registerFormatter, type JsonML } from '../src/formatters'
+import { createConsoleUI } from '../src'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -45,6 +46,11 @@ function draw(change: Partial<CardScreen>) {
         ? expand(registry[0].header(node[1].object as object)!)
         : [node[0], node[1], ...(node.slice(2) as (JsonML | string)[]).map(expand)]
   const tree = expand(panel) as JsonML
+  // A narrow card is one column: only its tree is read.
+  if (!screen.landscape) return { tree } as unknown as ReturnType<typeof columns> & { tree: JsonML }
+  return { tree, ...columns(tree, drawn) }
+}
+function columns(tree: JsonML, drawn: ReturnType<typeof card>) {
   const [top, answer, bottom] = tree.slice(-3) as JsonML[]
   const pull = (node: JsonML, side: string) =>
     Number(String(node[1].style).match(new RegExp(`margin-${side}:-(\\d+)px`))![1])
@@ -147,4 +153,84 @@ it('pages the same with or without a status line', () => {
   expect(noisy.pages).toBe(quiet.pages)
   // Only the post beside the answer follows the conversation's height.
   expect(JSON.stringify(noisy.answer.slice(3))).toBe(JSON.stringify(quiet.answer.slice(3)))
+})
+
+const program = (source: string) => {
+  const ui = createConsoleUI({ frameOnly: true })
+  ui.render(source)
+  return ui.frame
+}
+/** Every element of a tree with its tag, in order. */
+const nodes = (node: JsonML | string): JsonML[] =>
+  typeof node === 'string' ? [] : [node, ...(node.slice(2) as (JsonML | string)[]).flatMap(nodes)]
+const style = (node: JsonML) => String(node[1]?.style ?? '')
+const snippets =
+  'root = SnippetCardBlock([SnippetCardItem("one",IconText(Icon("sun"),"info","m","Monday"),BoldText("text","Warm")),SnippetCardItem("two",IconText(Icon("cloud"),"info","m","Tuesday"),BoldText("text","Cool")),SnippetCardItem("three",IconText(Icon("sun"),"info","m","Wednesday"),BoldText("text","Hot"))], "grid", true, Action([@ToAssistant()]))'
+
+it('draws a card grid as bordered cells, two per row, one per row when narrow', () => {
+  const frame = program(snippets)
+  const { answer } = draw({ frame })
+  const rows = nodes(answer).filter(
+    (n) =>
+      n[0] === 'tr' &&
+      n
+        .slice(2)
+        .some(
+          (c) => (c as JsonML)[0] === 'td' && style(c as JsonML).includes('border:1px solid #353535'),
+        ),
+  )
+  expect(rows.map((r) => r.length - 2)).toEqual([2, 1])
+  const cell = rows[0][2] as JsonML
+  expect(style(cell)).toMatch(/border-radius:\d+px;padding:/)
+  // The label and the value share a row, the value right-aligned.
+  const value = nodes(cell).find((n) => n[0] === 'td' && style(n).includes('text-align:right'))!
+  expect(JSON.stringify(value)).toContain('Warm')
+  // The card's action is a button inside its own cell.
+  expect(JSON.stringify(cell)).toContain('Monday')
+  expect(JSON.stringify(cell)).not.toContain('Tuesday')
+  expect(nodes(cell).some((n) => n[0] === 'span' && style(n).includes('border-radius:8px'))).toBe(true)
+  const narrow = draw({ frame, landscape: false, maxWidth: 360 }).tree
+  const narrowRows = nodes(narrow).filter(
+    (n) =>
+      n[0] === 'tr' && n.slice(2).some((c) => style(c as JsonML).includes('border:1px solid #353535')),
+  )
+  expect(narrowRows.map((r) => r.length - 2)).toEqual([1, 1, 1])
+})
+
+it('styles runs within a line: struck-through old prices and small muted subtext', () => {
+  const frame = program(
+    'root = Stack([MetricIndicatorInline("$210","orders",{direction:"up",value:8}),MetricIndicatorWithStrikethrough("$19","sale","$25")])',
+  )
+  const { answer } = draw({ frame })
+  const spans = nodes(answer).filter((n) => n[0] === 'span')
+  const find = (text: string) => spans.find((n) => n[2] === text)!
+  expect(style(find('$25'))).toContain('text-decoration:line-through')
+  expect(style(find('orders'))).toContain('font-size:14px')
+  expect(style(find('+8%'))).toContain('16px')
+  // The value inherits the big metric style of its line.
+  const line = nodes(answer).find((n) => n[0] === 'div' && n.slice(2).includes(find('$210')))!
+  expect(style(line)).toContain('font:600 23px')
+})
+
+it('draws tags as chips: outlines, and a filled chip for danger', () => {
+  const frame = program(
+    'root = Stack([Tag("Plain"),Tag("Down",null,"sm","danger"),TagBlock(["OpenUI","Browser"])])',
+  )
+  const { answer } = draw({ frame })
+  const chips = nodes(answer).filter((n) => n[0] === 'span' && style(n).includes('border-radius:6px'))
+  expect(chips.map((n) => n[2])).toEqual(['Plain', '!  Down', 'OpenUI', 'Browser'])
+  for (const chip of chips)
+    expect(style(chip)).toMatch(/border:1px solid [^;]+;border-radius:6px;padding:1px 8px/)
+  expect(style(chips[1])).toContain('background:#f7f7f6')
+  expect(style(chips[0])).not.toContain('background')
+})
+
+it('keeps a bold value apart from the label after it', () => {
+  const frame = program(
+    'root = CompositeCardBlock([CompositeCardItem("a",Text("text","Pencil"),[BoldText("text","Graphite")])])',
+  )
+  const { answer } = draw({ frame })
+  const value = nodes(answer).find((n) => n[0] === 'div' && n[2] === 'Graphite')!
+  expect(style(value)).toContain('font:600 16px')
+  expect(style(value)).not.toContain('padding-top')
 })

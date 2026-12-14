@@ -16,13 +16,42 @@ export type Tone =
   | 'tag'
   | 'rule'
   | 'metric'
-export type Block =
-  /** `gap` starts a new paragraph, with space above it. */
-  | { kind: 'text'; text: string; tone: Tone; gap?: boolean }
+  /** A bold value: like a subheading, but it does not open a section. */
+  | 'strong'
+/** A tag's look. Neutral is an outline, danger a filled chip. */
+export type ChipVariant = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
+/** A styled stretch of one line. Renderers without styles show the block's `text`. */
+export interface Run {
+  text: string
+  tone?: Tone
+  strike?: boolean
+  /** Tabular figures. */
+  number?: boolean
+  chip?: ChipVariant
+  /** A local raster data URL drawn as a small thumbnail instead of the text. */
+  image?: string
+}
+/** Blocks that belong to one card in a grid of cards, such as a SnippetCardBlock. */
+export interface Cell {
+  /** Consecutive blocks with the same grid id form one grid. */
+  grid: string
+  /** The card within the grid. */
+  index: number
+  /** Cards per row when there is room. */
+  columns: number
+}
+export type Block = /**
+ * `gap` starts a new paragraph, with space above it. `text` is always the
+ * whole line as plain text. `runs` style parts of it, and with `aside` they
+ * are the left side of a row whose `aside` sits on the right.
+ */
+(
+  | { kind: 'text'; text: string; tone: Tone; gap?: boolean; runs?: Run[]; aside?: Run }
   | { kind: 'table'; rows: Record<string, string | number>[] }
   | { kind: 'image'; url: string; alt: string }
   | { kind: 'chart'; svg: string; lines: string[] }
   | { kind: 'control'; label: string; id: string; selected: boolean; input?: boolean }
+) & { cell?: Cell }
 export interface Control {
   id: string
   label: string
@@ -51,6 +80,30 @@ const words = (...values: unknown[]) =>
     .join('  ')
 const variant = (v: string): Tone =>
   v === 'danger' || v === 'error' ? 'error' : v === 'success' || v === 'warning' ? v : 'accent'
+const chipVariant = (v: unknown): ChipVariant =>
+  v === 'danger' || v === 'error'
+    ? 'danger'
+    : v === 'info' || v === 'success' || v === 'warning'
+      ? v
+      : 'neutral'
+const chipMarks: Record<ChipVariant, string> = {
+  neutral: '',
+  info: 'ⓘ',
+  success: '✓',
+  warning: '!',
+  danger: '!',
+}
+/** A trend as a signed percentage: "+8%", "−3%". */
+const trend = (t: any) => {
+  if (!t || t.value == null || t.value === '') return ''
+  const n = Math.abs(Number(String(t.value).replace(/[%+−-]/g, '')))
+  const value = Number.isFinite(n) ? String(n) : str(t.value)
+  return (t.direction === 'down' ? '−' : '+') + value + '%'
+}
+const localImage = (src: unknown): src is string =>
+  typeof src === 'string' &&
+  src.length < 1_500_000 &&
+  /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(src)
 
 // Icon names are for an icon font. The console shows a monochrome symbol.
 const symbols: [RegExp, string][] = [
@@ -67,6 +120,18 @@ const symbols: [RegExp, string][] = [
   [/zap|bolt|flash/, 'ϟ'],
   [/plus/, '+'],
   [/minus/, '−'],
+  [/sun/, '☀'],
+  [/cloud/, '☁'],
+  [/calendar/, '▦'],
+  [/clock|timer|alarm/, '◷'],
+  [/user|person|people/, '☺'],
+  [/mail|envelope|inbox/, '✉'],
+  [/phone/, '☎'],
+  [/home|house/, '⌂'],
+  [/settings|cog|gear/, '⚙'],
+  [/map-pin|location|pin|map/, '⌖'],
+  [/search/, '⌕'],
+  [/dollar|currency|price/, '$'],
 ]
 export const symbol = (name: unknown) => {
   const key = typeof name === 'string' ? name.toLowerCase() : ''
@@ -128,13 +193,55 @@ export function layout(
     const text = str(value)
     if (text) blocks.push(gap ? { kind: 'text', text, tone, gap } : { kind: 'text', text, tone })
   }
+  /** A line of styled runs, with `text` as its plain version. Empty runs drop. */
+  function rich(tone: Tone, runs: Run[], text?: string, aside?: Run) {
+    const parts = runs
+      .filter((r) => r.text || r.image)
+      .map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined)) as Run)
+    const plain = text ?? words(...parts.map((r) => r.text), aside?.text)
+    if (!plain && !parts.length) return
+    const block: Block = { kind: 'text', text: plain, tone, runs: parts }
+    if (aside?.text) block.aside = aside
+    // One run with no style of its own is plain text.
+    else if (parts.length === 1 && Object.keys(parts[0]).length === 1 && parts[0].text === plain)
+      delete block.runs
+    blocks.push(block)
+  }
+  function tag(text: unknown, kind: unknown, icon?: unknown) {
+    const chip = chipVariant(kind)
+    const mark = props(icon).name ? symbol(props(icon).name) : chipMarks[chip]
+    const label = words(mark, text)
+    if (label) rich('tag', [{ text: label, chip }])
+  }
+  /** Text and BoldText: the value, then a muted subtext. A metric subtext gets ▲ or ▼. */
+  function textValue(p: Props, tone: Tone) {
+    let sub = str(p.subtext)
+    if (sub && p.subtextVariant === 'metric') {
+      const sign = sub.trim()[0]
+      if (sign === '+') sub = '▲ ' + sub
+      else if (sign === '-' || sign === '−') sub = '▼ ' + sub
+    }
+    rich(tone, [
+      { text: str(p.value ?? p.text), number: p.variant === 'number' || undefined },
+      { text: sub, tone: 'muted' },
+    ])
+  }
+  /** What a card in a grid shows first, to name its action. */
+  function cardName(item: unknown): string {
+    const t = props(item)
+    for (const slot of [t.lhs, t.top, t.header, t.title, t.body]) {
+      const value = isElementNode(slot) ? props(slot) : slot
+      const name =
+        value && typeof value === 'object'
+          ? str(value.title ?? value.value ?? value.text ?? value.alt ?? '')
+          : inline(str(value))
+      if (name.trim()) return name.trim()
+    }
+    return ''
+  }
   function image(src: unknown, alt: string) {
     // No network requests from generated code. Only local raster data can become CSS.
-    if (
-      typeof src === 'string' &&
-      src.length < 1_500_000 &&
-      /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(src)
-    ) {
+    if (localImage(src)) {
       blocks.push({ kind: 'image', url: src, alt })
     } else line(words(alt, typeof src === 'string' && /^https?:\/\//i.test(src) ? src : ''), 'accent')
   }
@@ -319,7 +426,7 @@ export function layout(
       }
       case 'Text':
       case 'BoldText':
-        line(words(p.value ?? p.text, p.subtext), type === 'BoldText' ? 'subheading' : 'text')
+        textValue(p, type === 'BoldText' ? 'strong' : 'text')
         break
       case 'Label':
         line(p.text, 'subheading')
@@ -338,14 +445,17 @@ export function layout(
       case 'TextCallout':
         if (bound(p.visible) !== false) line(words(p.title, p.description), variant(p.variant))
         break
-      case 'TagBlock':
-        line(list(p.tags).map(str).join('  ·  '), 'tag')
-        break
-      case 'Tag':
-        line(
-          words(props(p.icon).name ? symbol(props(p.icon).name) : '', p.text),
-          p.variant ? variant(p.variant) : 'tag',
+      case 'TagBlock': {
+        const tags = list(p.tags).map(str).filter(Boolean)
+        rich(
+          'tag',
+          tags.map((text) => ({ text, chip: 'neutral' as const })),
+          tags.join('  ·  '),
         )
+        break
+      }
+      case 'Tag':
+        tag(p.text, p.variant, p.icon)
         break
       case 'Separator':
         line('────────────', 'rule')
@@ -354,7 +464,11 @@ export function layout(
         line(symbol(p.name), 'accent')
         break
       case 'IconText':
-        line(words(symbol(props(p.icon).name), p.title, p.subtitle))
+        rich(p.bold ? 'strong' : 'text', [
+          { text: symbol(props(p.icon).name), tone: 'accent' },
+          { text: str(p.title) },
+          { text: str(p.subtitle), tone: 'muted' },
+        ])
         break
       case 'ImageText':
       case 'ImageTextLarge':
@@ -449,6 +563,21 @@ export function layout(
         break
       case 'Steps':
       case 'ListBlock':
+        if (type === 'ListBlock' && p.variant === 'image') {
+          // A thumbnail, or a square where it cannot be drawn. Never the raw URL.
+          list(p.items).forEach((item, i) => {
+            const t = props(item),
+              src = t.image?.src
+            rich(
+              'subheading',
+              [localImage(src) ? { text: '', image: src } : { text: '▣' }, { text: str(t.title) }],
+              words('▣', t.title),
+            )
+            line(t.subtitle ?? t.details, 'muted')
+            if (t.action || t.actionLabel) action(id + '.' + i, t.actionLabel || t.title, t.action, form)
+          })
+          break
+        }
         list(p.items).forEach((item, i) => {
           const t = props(item)
           line(words(i + 1 + '.', t.title), 'subheading')
@@ -461,45 +590,108 @@ export function layout(
         line(words(p.title, p.details ?? p.subtitle))
         if (p.action) action(id, p.actionLabel || p.title, p.action, form)
         break
-      case 'EntityList':
-        for (const row of [p.header, ...list(p.rows), p.footer])
-          if (row)
-            line(
-              words(row.left, '·', row.right),
-              row === p.header || row === p.footer ? 'subheading' : 'text',
-            )
+      case 'EntityList': {
+        // A small list has no header or footer.
+        const small = p.size === 'small'
+        const rows = [small ? null : p.header, ...list(p.rows), small ? null : p.footer]
+        for (const row of rows) {
+          if (!row || (row.left == null && row.right == null)) continue
+          rich(
+            row === p.header ? 'subheading' : row === p.footer ? 'strong' : 'text',
+            [{ text: str(row.left) }],
+            words(row.left, '·', row.right),
+            { text: str(row.right), number: row.rightVariant === 'number' || undefined },
+          )
+        }
         break
+      }
       case 'MetricIndicatorInline':
-      case 'MetricIndicatorWithStrikethrough':
-        line(
-          words(
-            p.value,
-            p.subtext,
-            p.previousValue ? 'was ' + p.previousValue : '',
-            p.trend ? (p.trend.direction === 'down' ? '↓ ' : '↑ ') + p.trend.value : '',
-          ),
-          'metric',
-        )
+        // Value, trend and a small subtext, on one line.
+        rich('metric', [
+          { text: str(p.value) },
+          { text: trend(p.trend), tone: 'strong' },
+          { text: str(p.subtext), tone: 'muted' },
+        ])
         break
+      case 'MetricIndicatorWithStrikethrough': {
+        const was = str(p.previousValue)
+        rich(
+          'metric',
+          [
+            { text: str(p.value) },
+            { text: was, tone: 'muted', strike: true },
+            { text: trend(p.trend), tone: 'strong' },
+          ],
+          words(p.value, was && 'was ' + was, trend(p.trend)),
+        )
+        line(p.subtext, 'muted')
+        break
+      }
       case 'SnippetCardBlock':
       case 'OverviewCardBlock':
       case 'ContextCardBlock':
       case 'CompositeCardBlock':
-      case 'VisualCardBlock':
+      case 'VisualCardBlock': {
+        // Each card's blocks share a cell, so the card draws them as a grid.
+        const grid = id + '#' + blocks.length
+        const max = Math.floor(Number(p.maxPerRow))
+        const columns =
+          max > 0 ? max : type === 'ContextCardBlock' || type === 'OverviewCardBlock' ? 3 : 2
         list(p.items).forEach((item, i) => {
+          const start = blocks.length
           children(item)
-          if (p.action) action(id + '.' + i, 'Choose ' + (props(item).id ?? i + 1), p.action, form)
+          if (p.action) {
+            const name = cardName(item) || 'Card ' + (i + 1)
+            // A shared message to the assistant with no words of its own names the card.
+            const plan = Array.isArray(p.action.steps)
+              ? {
+                  ...p.action,
+                  steps: p.action.steps.map((step: any) =>
+                    step?.type === 'continue_conversation' && !step.message
+                      ? { ...step, message: name }
+                      : step,
+                  ),
+                }
+              : p.action
+            action(id + '.' + i, name, plan, form)
+          }
+          const first = blocks[start]
+          // Read one after another, each card starts a paragraph.
+          if (i > 0 && first?.kind === 'text') first.gap = true
+          for (const block of blocks.slice(start)) block.cell = { grid, index: i, columns }
         })
         break
-      case 'SnippetCardItem':
-        children([p.lhs, p.rhs])
+      }
+      case 'SnippetCardItem': {
+        // The label on the left and the value on the right of one row.
+        const start = blocks.length
+        children(p.lhs)
+        const left = blocks.length === start + 1 ? blocks[start] : undefined
+        children(p.rhs)
+        const right = blocks.length === start + 2 ? blocks[start + 1] : undefined
+        if (left?.kind === 'text' && right?.kind === 'text' && !left.aside) {
+          blocks.splice(start, 2, {
+            kind: 'text',
+            text: words(left.text, right.text),
+            tone: left.tone,
+            runs: left.runs ?? [{ text: left.text }],
+            aside: { text: right.text, tone: right.tone === 'text' ? undefined : right.tone },
+          })
+        }
         break
+      }
       case 'OverviewCardItem':
         children([p.top, p.bottom])
         break
       case 'ContextCardItem':
+        // A small muted title over a bold body.
+        if (isElementNode(p.title)) children(p.title)
+        else line(p.title, 'muted')
+        line(inline(str(p.body)), 'strong')
+        if (p.bgImageSrc) image(p.bgImageSrc, p.bgImageAlt ?? 'Image')
+        break
       case 'VisualCardItem':
-        children([p.title, p.body, p.tag])
+        children([p.tag, p.body])
         if (p.bgImageSrc) image(p.bgImageSrc, p.bgImageAlt ?? 'Image')
         break
       case 'CompositeCardItem':

@@ -1,6 +1,6 @@
 import { svgDataUrl } from './charts'
 import { formattable, type JsonML } from './formatters'
-import type { Control } from './layout'
+import type { Block, ChipVariant, Control, Run } from './layout'
 import { choiceMark } from './fields'
 import { clip, glyph, keyboardHint, listStart, spacer, type Screen, type ScreenItem } from './screen'
 
@@ -38,6 +38,7 @@ const tones: Record<string, string> = {
   heading: `font:600 23px ${sans};padding:4px 0 2px`,
   metric: `font:600 23px ${sans}`,
   subheading: `font:600 16px ${sans};padding-top:6px`,
+  strong: `font:600 16px ${sans}`,
   muted: `color:${muted};font-size:14px`,
   code: `font:14px ${mono};white-space:pre-wrap`,
   success: 'font-weight:550',
@@ -132,6 +133,78 @@ const row = (...children: (string | JsonML)[]): JsonML => [
   ...children.flatMap((child) => [child, ' ']),
 ]
 type Add = (...items: JsonML[]) => void
+
+type TextBlock = Extract<Block, { kind: 'text' }>
+const localImage = /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i
+// A tag: an outline, or a filled chip for danger. The variant's mark leads its text.
+const chipLook = (variant: ChipVariant) =>
+  `${variant === 'danger' ? `background:${white};color:${ink};border:1px solid ${white}` : `border:1px solid ${variant === 'neutral' ? '#5c5c5c' : '#a0a0a0'}`};border-radius:6px;padding:1px 8px;font:550 13px ${sans};white-space:nowrap`
+/** One styled stretch of a line. */
+function run(r: Run, i: number): JsonML {
+  const space = i ? 'margin-left:8px;' : ''
+  if (r.image && localImage.test(r.image))
+    return [
+      'span',
+      {
+        style: `${space}background:url("${r.image}") center / cover no-repeat;border-radius:4px;padding:0 11px;margin-right:2px`,
+      },
+      '',
+    ]
+  let style = space + (r.tone ? (tones[r.tone] ?? '') : '')
+  if (r.strike) style += ';text-decoration:line-through'
+  if (r.number) style += ';font-variant-numeric:tabular-nums'
+  if (r.chip) style += ';' + chipLook(r.chip)
+  return ['span', { style }, r.image ? '▣' : r.text]
+}
+/** A text block: its runs, and an aside on the right of the same row. */
+function textNode(block: TextBlock, prefix: string, style: string, w: number): JsonML {
+  const runs = block.runs?.length ? block.runs : undefined
+  const left: (string | JsonML)[] = runs
+    ? [...(prefix ? [prefix] : []), ...runs.map(run)]
+    : [prefix + block.text]
+  const look = style + (runs?.some((r) => r.chip) ? ';line-height:28px' : '')
+  if (!block.aside) return ['div', { style: look }, ...left]
+  // Two cells, the value right-aligned. A table shrinks to fit, so a strut widens it.
+  const side = Math.min(w / 2, block.aside.text.length * 8.6 + 6)
+  return [
+    'div',
+    { style: look },
+    [
+      'table',
+      { style: 'border-collapse:collapse' },
+      [
+        'tr',
+        {},
+        ['td', { style: 'padding:0' }, strut(Math.max(0, w - side - 16)), ...left],
+        [
+          'td',
+          {
+            style: `padding:0 0 0 16px;text-align:right;white-space:${side >= w / 2 ? 'normal' : 'nowrap'}`,
+          },
+          run(block.aside, 0),
+        ],
+      ],
+    ],
+  ]
+}
+/** About how tall a text block is in a width. */
+function textHeight(block: TextBlock, w: number) {
+  const big = block.tone === 'heading' || block.tone === 'metric'
+  const chips = block.runs?.some((r) => r.chip)
+  const line = chips
+    ? 28
+    : big
+      ? 34
+      : block.tone === 'subheading'
+        ? 29
+        : block.tone === 'strong'
+          ? 24
+          : block.tone === 'muted'
+            ? 21
+            : 22
+  const char = big ? 13 : block.tone === 'muted' ? 7.4 : 8.2
+  return line * Math.max(1, Math.ceil((block.text.length * char) / Math.max(120, w)))
+}
 
 export function card(s: CardScreen, on: CardActions): { view: object } & Paging {
   const wide = s.landscape && s.mode !== 'compact'
@@ -496,7 +569,156 @@ function blocks(
     labels = []
     ids = []
   }
+  // Cards in a grid, such as a SnippetCardBlock, become one part: a table of
+  // bordered cells, as many per row as fit.
+  let grid: Block[] = []
+  const flushGrid = () => {
+    if (!grid.length) return
+    const cells: Block[][] = []
+    for (const b of grid) (cells[b.cell!.index] ??= []).push(b)
+    const list = cells.filter(Boolean)
+    const want = Math.max(1, grid[0].cell!.columns)
+    const ids = grid.flatMap((b) => (b.kind === 'control' && index.has(b.id) ? [index.get(b.id)!] : []))
+    put(
+      'grid',
+      (w) => cardGrid(list, want, w).height,
+      (w) => cardGrid(list, want, w).node,
+      {
+        controls: ids,
+      },
+    )
+    grid = []
+  }
+  function cardGrid(cells: Block[][], want: number, w: number) {
+    const spacing = 10,
+      padX = 14,
+      padY = 10
+    const n = Math.max(1, Math.min(want, cells.length, Math.floor((w + spacing) / (190 + spacing))))
+    const inner = Math.floor((w - (n - 1) * spacing) / n) - 2 * padX - 2
+    const rows: JsonML[] = []
+    let height = spacing - 8
+    for (let r = 0; r < cells.length; r += n) {
+      let tallest = 0
+      const tds = cells.slice(r, r + n).map((cell): JsonML => {
+        const made = cell.map((b, i) => cardCell(b, inner, i === 0))
+        tallest = Math.max(
+          tallest,
+          made.reduce((sum, m) => sum + m.height, 0),
+        )
+        return [
+          'td',
+          {
+            style: `border:1px solid ${edge};border-radius:10px;padding:${padY}px ${padX}px;background:#151515`,
+          },
+          strut(inner),
+          ...made.map((m) => m.node),
+        ]
+      })
+      rows.push(['tr', {}, ...tds])
+      height += tallest + 2 * padY + 2 + spacing
+    }
+    return {
+      height,
+      node: [
+        'table',
+        {
+          style: `border-collapse:separate;border-spacing:${spacing}px;margin:-4px -${spacing}px`,
+        },
+        ...rows,
+      ] as JsonML,
+    }
+  }
+  /** One block inside a card of a grid. */
+  function cardCell(block: Block, w: number, first: boolean): { node: JsonML; height: number } {
+    if (block.kind === 'text') {
+      if (block.tone === 'rule')
+        return { node: ['div', { style: `border-top:1px solid ${edge};margin:8px 0` }], height: 17 }
+      const prefix =
+        block.tone === 'success'
+          ? '✓  '
+          : block.tone === 'warning' || block.tone === 'error'
+            ? '!  '
+            : ''
+      const gap = block.gap && !first ? 10 : 0
+      return {
+        node: textNode(
+          block,
+          prefix,
+          (tones[block.tone] ?? '') + (gap ? `;padding-top:${gap}px` : ''),
+          w,
+        ),
+        height: gap + textHeight(block, w),
+      }
+    }
+    if (block.kind === 'image') {
+      const h = Math.round(Math.min(150, w * 0.6))
+      return {
+        node: [
+          'div',
+          {
+            style: `padding-top:${h}px;background:url("${block.url}") left top / contain no-repeat;color:${muted};font-size:14px`,
+          },
+          block.alt,
+        ],
+        height: h + 26,
+      }
+    }
+    if (block.kind === 'chart') {
+      if (s.mode === 'compact')
+        return {
+          node: [
+            'div',
+            { style: `font:13px ${mono};color:${muted};white-space:pre` },
+            block.lines.join('\n'),
+          ],
+          height: block.lines.length * 18,
+        }
+      const h = Math.round(Math.max(90, w * 0.5))
+      return {
+        node: [
+          'div',
+          {
+            style: `margin:8px 0;padding-top:${h}px;background:url("${svgDataUrl(block.svg)}") center / contain no-repeat`,
+          },
+        ],
+        height: h + 16,
+      }
+    }
+    if (block.kind === 'table') {
+      const lines = block.rows.map((r) =>
+        Object.entries(r)
+          .map(([k, v]) => k + ' ' + v)
+          .join(' · '),
+      )
+      return {
+        node: ['div', { style: tones.muted }, ...lines.map((l): JsonML => ['div', {}, l])],
+        height: 21 * lines.length,
+      }
+    }
+    const i = index.get(block.id)
+    const control = i === undefined ? undefined : s.frame.controls[i]
+    if (!control) return { node: ['div', {}], height: 0 }
+    if (control.field) return { node: ['div', { style: tones.muted }, block.label], height: 21 }
+    const label = clip(block.label, Math.max(6, Math.floor((w - 60) / 8.6)))
+    return {
+      node: [
+        'div',
+        { style: 'line-height:48px;padding:1px 0 1px 6px' },
+        button(chip(label, i === s.focus, block.selected, s.hints?.['c:' + control.id]), () =>
+          on.control(control),
+        ),
+      ],
+      height: 50,
+    }
+  }
   for (const block of s.frame.blocks) {
+    if (block.cell) {
+      if (grid.length && grid[0].cell!.grid !== block.cell.grid) flushGrid()
+      flush()
+      grid.push(block)
+      continue
+    }
+    flushGrid()
     if (block.kind !== 'control' || block.input) flush()
     if (block.kind === 'text') {
       if (block.tone === 'rule')
@@ -509,18 +731,25 @@ function blocks(
               ? '!  '
               : ''
         const big = block.tone === 'heading' || block.tone === 'metric'
-        const line = big ? 34 : block.tone === 'subheading' ? 29 : block.tone === 'muted' ? 21 : 22
+        const line = block.runs?.some((r) => r.chip)
+          ? 28
+          : big
+            ? 34
+            : block.tone === 'subheading'
+              ? 29
+              : block.tone === 'strong'
+                ? 24
+                : block.tone === 'muted'
+                  ? 21
+                  : 22
         const char = big ? 13 : block.tone === 'muted' ? 7.4 : 8.2
         const gap = block.gap ? 10 : 0
         const last = parts.at(-1)
         put(
           'text',
           (w) => gap + line * Math.ceil(((prefix + block.text).length * char) / Math.max(200, w)),
-          [
-            'div',
-            { style: (tones[block.tone] ?? '') + (gap ? `;padding-top:${gap}px` : '') },
-            prefix + block.text,
-          ],
+          (w) =>
+            textNode(block, prefix, (tones[block.tone] ?? '') + (gap ? `;padding-top:${gap}px` : ''), w),
           {
             bind:
               block.tone === 'heading' ||
@@ -614,6 +843,7 @@ function blocks(
       )
     }
   }
+  flushGrid()
   flush()
   if (!wide) {
     for (const p of parts) add(p.make(width))

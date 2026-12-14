@@ -1,5 +1,6 @@
 import { expect, describe, it, vi } from 'vitest'
 import { createConsoleUI } from '../src'
+import { layout } from '../src/layout'
 import { examples } from '../demo/examples'
 
 function setup() {
@@ -274,4 +275,200 @@ it('shows a switch as on or off, not as a choice', () => {
   )
   const choice = ui.frame.controls[0].field!.choices![0]
   expect(choice).toMatchObject({ label: 'Maintenance mode', selected: false, toggle: true })
+})
+
+describe('cards and data display', () => {
+  const frame = (program: string) => {
+    const ui = createConsoleUI({ frameOnly: true })
+    ui.render(program)
+    expect(ui.errors).toEqual([])
+    return ui.frame
+  }
+  const texts = (program: string) => frame(program).blocks.flatMap((b) => (b.kind === 'text' ? [b] : []))
+
+  it('shows a BoldText value as strong text that opens no section, and spaces the cards', () => {
+    const blocks = texts(
+      'root = CompositeCardBlock([CompositeCardItem("a",Text("text","Pencil"),[BoldText("text","Graphite")]),CompositeCardItem("b",Text("text","Pen"),[BoldText("text","Ink")])])',
+    )
+    expect(blocks.map((b) => [b.text, b.tone, !!b.gap])).toEqual([
+      ['Pencil', 'text', false],
+      ['Graphite', 'strong', false],
+      ['Pen', 'text', true],
+      ['Ink', 'strong', false],
+    ])
+    // Each card's blocks share a cell of one grid, two per row.
+    expect(blocks.map((b) => b.cell?.index)).toEqual([0, 0, 1, 1])
+    expect(new Set(blocks.map((b) => b.cell?.grid)).size).toBe(1)
+    expect(blocks[0].cell?.columns).toBe(2)
+  })
+
+  it('puts three context cards in a row unless maxPerRow says otherwise', () => {
+    const items =
+      '[ContextCardItem("a","Today","In the **office**"),ContextCardItem("b","Tomorrow","Remote")]'
+    const blocks = texts(`root = ContextCardBlock(${items})`)
+    expect(blocks[0].cell?.columns).toBe(3)
+    // A small muted title over a bold body, without Markdown marks.
+    expect(blocks.slice(0, 2).map((b) => [b.text, b.tone])).toEqual([
+      ['Today', 'muted'],
+      ['In the office', 'strong'],
+    ])
+    // maxPerRow is not in the signature, but a component tree may still carry it.
+    const node = (typeName: string, props: Record<string, unknown>) => ({
+      type: 'element' as const,
+      typeName,
+      props,
+      partial: false,
+    })
+    const view = { isStreaming: false, store: { get: () => undefined } } as any
+    const tree = node('ContextCardBlock', {
+      items: [node('ContextCardItem', { title: 'Today', body: 'Office' })],
+      maxPerRow: 4,
+    })
+    expect(layout(tree as any, view, new Map()).blocks[0].cell?.columns).toBe(4)
+  })
+
+  it('shows a metric as value, signed trend and a small muted subtext', () => {
+    const [up] = texts('root = MetricIndicatorInline("$210","orders",{direction:"up",value:8})')
+    expect(up.tone).toBe('metric')
+    expect(up.runs).toEqual([
+      { text: '$210' },
+      { text: '+8%', tone: 'strong' },
+      { text: 'orders', tone: 'muted' },
+    ])
+    const [down] = texts('root = MetricIndicatorInline("41 ms","p95",{direction:"down",value:3})')
+    expect(down.runs?.[1].text).toBe('−3%')
+    const [price, below] = texts(
+      'root = MetricIndicatorWithStrikethrough("$19","sale","$25",{direction:"down",value:24})',
+    )
+    expect(price.runs).toEqual([
+      { text: '$19' },
+      { text: '$25', tone: 'muted', strike: true },
+      { text: '−24%', tone: 'strong' },
+    ])
+    // Without styles, the old price still reads as old.
+    expect(price.text).toBe('$19  was $25  −24%')
+    expect(below).toMatchObject({ text: 'sale', tone: 'muted' })
+  })
+
+  it('mutes subtext and marks a metric subtext with its direction', () => {
+    const [plain, rise, fall] = texts(
+      'root = Stack([Text("text","Visitors","this week"),BoldText("number","8,320","+12%","metric"),Text("text","Errors","-4%","metric")])',
+    )
+    expect(plain.runs).toEqual([{ text: 'Visitors' }, { text: 'this week', tone: 'muted' }])
+    expect(rise.runs).toEqual([
+      { text: '8,320', number: true },
+      { text: '▲ +12%', tone: 'muted' },
+    ])
+    expect(fall.runs?.[1].text).toBe('▼ -4%')
+  })
+
+  it('puts a snippet label and value on one row, and names card actions after the card', async () => {
+    const onAction = vi.fn()
+    const ui = createConsoleUI({ frameOnly: true, onAction })
+    ui.render(
+      'root = SnippetCardBlock([SnippetCardItem("one",IconText(Icon("sun"),"info","m","Monday"),BoldText("text","Warm")),SnippetCardItem("two",IconText(Icon("cloud"),"info","m","Tuesday"),BoldText("text","Cool"))], "grid", true, Action([@ToAssistant()]))',
+    )
+    const [monday] = ui.frame.blocks
+    expect(monday).toMatchObject({
+      kind: 'text',
+      runs: [{ text: '☀', tone: 'accent' }, { text: 'Monday' }],
+      aside: { text: 'Warm', tone: 'strong' },
+    })
+    expect(ui.frame.controls.map((c) => c.label)).toEqual(['Monday', 'Tuesday'])
+    // The card's action shares its cell.
+    const control = ui.frame.blocks.find((b) => b.kind === 'control')!
+    expect(control.cell).toMatchObject({ index: 0 })
+    await ui.click(ui.frame.controls[1].id)
+    expect(onAction.mock.calls[0][0].humanFriendlyMessage).toBe('Tuesday')
+    // A message of the program's own is kept.
+    ui.render(
+      'root = ContextCardBlock([ContextCardItem("a","Today","Office")], "grid", true, Action([@ToAssistant("Plan my day")]))',
+    )
+    expect(ui.frame.controls[0].label).toBe('Today')
+    await ui.click(ui.frame.controls[0].id)
+    expect(onAction.mock.calls[1][0].humanFriendlyMessage).toBe('Plan my day')
+  })
+
+  it('shows a visual card tag before its body', () => {
+    const blocks = texts(
+      'root = VisualCardBlock([VisualCardItem(BoldText("text","Forest"),"a",null,Tag("New",null,"sm","info"))])',
+    )
+    expect(blocks.map((b) => b.text)).toEqual(['ⓘ  New', 'Forest'])
+  })
+
+  it('draws tags as chips with distinct variants', () => {
+    const blocks = texts(
+      'root = Stack([Tag("Plain"),Tag("Note",null,"sm","info"),Tag("Done",null,"sm","success"),Tag("Low",null,"sm","warning"),Tag("Down",null,"sm","danger"),TagBlock(["OpenUI","Browser"])])',
+    )
+    expect(blocks.map((b) => b.runs)).toEqual([
+      [{ text: 'Plain', chip: 'neutral' }],
+      [{ text: 'ⓘ  Note', chip: 'info' }],
+      [{ text: '✓  Done', chip: 'success' }],
+      [{ text: '!  Low', chip: 'warning' }],
+      [{ text: '!  Down', chip: 'danger' }],
+      [
+        { text: 'OpenUI', chip: 'neutral' },
+        { text: 'Browser', chip: 'neutral' },
+      ],
+    ])
+    expect(blocks.every((b) => b.tone === 'tag')).toBe(true)
+  })
+
+  it('marks image list items with a square or the picture, never the URL', () => {
+    const blocks = texts(
+      'root = ListBlock([ListItem("Dawn","Daybreak",{src:"https://example.org/dawn.jpg",alt:"Dawn"}),ListItem("Dot","Tiny",{src:"data:image/png;base64,AAAA",alt:"Dot"})],"image")',
+    )
+    expect(blocks.map((b) => b.text)).toEqual(['▣  Dawn', 'Daybreak', '▣  Dot', 'Tiny'])
+    expect(JSON.stringify(blocks)).not.toContain('example.org')
+    expect(blocks[2].runs?.[0]).toEqual({ text: '', image: 'data:image/png;base64,AAAA' })
+    // A numbered list keeps its numbers.
+    expect(texts('root = ListBlock([ListItem("Keyboard","In stock")],"number")')[0].text).toBe(
+      '1.  Keyboard',
+    )
+  })
+
+  it('shows entity rows as a label and a right-aligned value, without header and footer when small', () => {
+    const source = (size: string) =>
+      `root = EntityList([{left:"Subtotal",right:"1,200",rightVariant:"number"}],"${size}",{left:"Item",right:"Price"},{left:"Total",right:"1,290"})`
+    const rows = texts(source('default'))
+    expect(rows.map((b) => [b.runs?.[0].text, b.aside?.text, b.tone])).toEqual([
+      ['Item', 'Price', 'subheading'],
+      ['Subtotal', '1,200', 'text'],
+      ['Total', '1,290', 'strong'],
+    ])
+    expect(rows[1].aside).toEqual({ text: '1,200', number: true })
+    expect(texts(source('small')).map((b) => b.runs?.[0].text)).toEqual(['Subtotal'])
+  })
+
+  it('draws common icon names as symbols rather than bullets', () => {
+    const names = [
+      'sun',
+      'cloud',
+      'calendar',
+      'clock',
+      'user',
+      'mail',
+      'phone',
+      'home',
+      'settings',
+      'map-pin',
+      'search',
+      'dollar-sign',
+    ]
+    const blocks = texts(`root = Stack([${names.map((n) => `Icon("${n}")`).join(',')}])`)
+    expect(blocks.map((b) => b.text)).toEqual([
+      '☀',
+      '☁',
+      '▦',
+      '◷',
+      '☺',
+      '✉',
+      '☎',
+      '⌂',
+      '⚙',
+      '⌖',
+      '⌕',
+      '$',
+    ])
+  })
 })
