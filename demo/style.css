@@ -103,7 +103,7 @@ button svg {
   color: #aeaeae;
   width: 15px;
 }
-button:hover {
+nav button:hover {
   background: #222;
   border-color: #777;
 }
@@ -148,7 +148,7 @@ canvas {
 }
 /* With the Console open, the title is one line and the page is usually short. */
 [data-console]:not([data-console='closed']) .instruction {
-  --title: clamp(22px, min(4.2vw, 15svh), 104px);
+  --title: clamp(22px, min(3.2vw, 11svh), 72px);
 }
 h1 {
   margin: 0;
@@ -252,10 +252,10 @@ kbd {
   }
 }
 @media (max-width: 360px) {
-  button span {
+  nav button span {
     display: none;
   }
-  button {
+  nav button {
     padding: 6px;
   }
   .brand {
@@ -277,7 +277,7 @@ kbd {
   list-style: none;
   max-width: 44em;
   font:
-    400 max(12px, calc(var(--title) * 0.24)) / 1.4 Mono,
+    400 clamp(12px, calc(var(--title) * 0.2), 14px) / 1.4 Mono,
     monospace;
   color: #7c7c7c;
 }
@@ -296,7 +296,7 @@ kbd {
   color: #f6f6f6;
 }
 .steps li.next::before {
-  content: '●';
+  content: '→';
 }
 .steps small {
   display: none;
@@ -317,7 +317,7 @@ kbd {
 .state {
   margin: calc(var(--title) * 0.42) 0 0;
   font:
-    400 max(12px, calc(var(--title) * 0.3)) / 1.4 Mono,
+    400 clamp(12px, calc(var(--title) * 0.26), 16px) / 1.4 Mono,
     monospace;
   color: #a8a8a8;
 }

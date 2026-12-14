@@ -67,10 +67,14 @@ async function generate(prompt: string, previous: string, signal: AbortSignal) {
     return { message: (await response.text().catch(() => '')) || 'The model request failed.' }
   return { message: 'Generated live with Gemini.', source: openui(response.body) }
 }
-let typedInConsole = false,
+let draws = 0,
+  typedInConsole = false,
   stateReady = false
 const ui = createConsoleChat({
-  onDraw: () => stateReady && showState(),
+  onDraw: () => {
+    draws++
+    if (stateReady) showState()
+  },
   // Only used to release old frames now and then. Updates never clear.
   clear: () => console.clear(),
   // Chrome does not publish the console's dimensions. A large height gap
@@ -194,9 +198,9 @@ function consoleState(): 'closed' | 'other' | 'open' {
   if (formatters && clickable === false) return side ? 'other' : 'closed'
   return side || shortcut || typedInConsole ? 'open' : 'closed'
 }
-// Getting started ticks itself: DevTools open, custom formatters on (DevTools
-// drew a clickable card), then a click in that card. The last two are kept,
-// because DevTools remembers the setting across reloads.
+// Getting started ticks itself: custom formatters on (DevTools drew a
+// clickable card), then a click in that card. Both are kept, because DevTools
+// remembers the setting across reloads. Opening DevTools is the headline's job.
 const steps = document.querySelector<HTMLElement>('.steps')!
 const remember = (name: string) => {
   try {
@@ -210,17 +214,23 @@ const remembered = (name: string) => {
     return false
   }
 }
+/** Screens drawn when DevTools was last seen opening. A screen skipped after that says formatters are off. */
+let drawsWhenOpened = -1
 function showSteps(state: string) {
   if (ui.isClickable() === true) remember('formatters')
   if (ui.hasClicked()) remember('clicked')
   const done: Record<string, boolean> = {
-    open: state !== 'closed',
     format: ui.isClickable() === true || remembered('formatters'),
     click: ui.hasClicked() || remembered('clicked'),
   }
-  const next = ['open', 'format', 'click'].find((step) => !done[step])
-  // Once all three are done there is nothing left to teach.
-  steps.hidden = !next || (done.format && done.click)
+  const next = ['format', 'click'].find((step) => !done[step])
+  // Only with DevTools open, and only on evidence. Until DevTools has drawn or
+  // skipped a card, nobody knows whether formatters are on, and guessing would
+  // flash "Turn on custom formatters" at people who already have them.
+  if (state === 'closed') drawsWhenOpened = -1
+  else if (drawsWhenOpened < 0) drawsWhenOpened = draws
+  const known = done.format || (ui.isClickable() === false && draws > drawsWhenOpened)
+  steps.hidden = !next || state === 'closed' || !known
   for (const item of steps.querySelectorAll<HTMLElement>('li')) {
     const step = item.dataset.step!
     item.classList.toggle('done', done[step])

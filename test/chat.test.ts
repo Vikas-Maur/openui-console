@@ -612,3 +612,12 @@ it('keeps the picture within the Console so frames stack to one whole height', (
   expect(style).toMatch(/min\(1800px, 98%, \d+px\)/)
   expect(style).toMatch(/^padding-top:max\(0px, calc\(300px - min\(/)
 })
+
+it('stretches typed text in the picture to where the caret is drawn', async () => {
+  const { ui, svg } = setup()
+  ui.menu()
+  ui.start()
+  for (const c of 'abcdef') ui.insert(c)
+  // Six characters at 9.63px each, whatever the monospace font measures.
+  expect(svg()).toContain('textLength="57.8" lengthAdjust="spacingAndGlyphs"')
+})

@@ -483,15 +483,17 @@ export function screen(s: Screen) {
       path(`M36 ${y + 24}l6 6-6 6`, live ? white : muted)
     const placeholder = s.editing ? 'Enter ' + s.editing : 'Ask for a UI or type / to browse'
     const start = Math.max(0, s.cursor - 38)
-    svg += text(
-      56,
-      y + 35,
-      s.input ? s.input.slice(start, start + 39) : placeholder,
-      16,
-      s.input && live ? white : muted,
-      400,
-      mono,
-    )
+    const shown = s.input ? s.input.slice(start, start + 39) : placeholder
+    // The caret is placed by counting characters, 9.63px each. Monospace fonts
+    // differ in width, so the typed text is stretched to that exact width;
+    // otherwise the caret drifts away from the text as it grows.
+    const typed = text(56, y + 35, shown, 16, s.input && live ? white : muted, 400, mono)
+    svg += s.input
+      ? typed.replace(
+          '<text ',
+          `<text textLength="${(Array.from(shown).length * 9.63).toFixed(1)}" lengthAdjust="spacingAndGlyphs" `,
+        )
+      : typed
     if (live) svg += rect(55 + (s.cursor - start) * 9.63, y + 19, 1.6, 21, white)
     svg +=
       rect(444, y + 12, 35, 35, live ? white : '#3a3a3a', 8) +
