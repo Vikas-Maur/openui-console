@@ -1,6 +1,6 @@
 import { actionMenu, wasFormatted, type ActionItem } from './formatters'
 import { svgDataUrl } from './charts'
-import type { Block, Frame, Tone } from './layout'
+import { calloutMark, type Block, type CalloutVariant, type Frame, type Tone } from './layout'
 import { choiceMark } from './fields'
 
 export type ConsoleTarget = Pick<Console, 'log' | 'table' | 'groupCollapsed' | 'groupEnd' | 'warn'>
@@ -19,11 +19,36 @@ const tones: Record<Tone, string> = {
   code: 'background:#161616;color:#eaeaea;padding:2px',
   tag: 'background:#282828;color:#eeeeee;padding:2px 5px;border-radius:4px',
   rule: 'color:#858585',
+  large: 'font-size:16px',
+  strong: 'font-size:12px;font-weight:bold',
+  url: 'color:#898989;font-family:monospace',
 }
+const calloutEdge: Record<CalloutVariant, string> = {
+  error: '#f6f6f6',
+  warning: '#c8c8c8',
+  success: '#9a9a9a',
+  info: '#707070',
+  neutral: '#4a4a4a',
+}
+const callout = (variant: CalloutVariant) =>
+  `background:#1a1a1a;border-left:3px solid ${calloutEdge[variant]};padding:2px 8px`
 function printBlock(out: ConsoleTarget, block: Block, mode: Mode) {
   switch (block.kind) {
     case 'text':
+      if (block.language) out.log('%c%s', tones.muted, block.language)
       out.log('%c%s', tones[block.tone], block.text)
+      break
+    case 'callout': {
+      const mark = calloutMark[block.variant]
+      if (block.title)
+        out.log('%c%s', callout(block.variant) + ';font-weight:bold', mark + '  ' + block.title)
+      block.lines.forEach((text, i) =>
+        out.log('%c%s', callout(block.variant), (block.title || i ? '' : mark + '  ') + text),
+      )
+      break
+    }
+    case 'row':
+      out.log('%s', block.cells.map((cell) => cell.map((t) => t.text).join('  ')).join('   │   '))
       break
     case 'table':
       if (mode === 'compact')
@@ -69,7 +94,7 @@ function printBlock(out: ConsoleTarget, block: Block, mode: Mode) {
         out.log(
           '%c%s %s',
           block.selected ? tones.success : tones.accent,
-          block.selected ? '✓' : '·',
+          block.selected ? (block.mark ?? '✓') : '·',
           block.label,
         )
       break
@@ -133,6 +158,12 @@ export function printer(
       const selected = new Set(
         frame.blocks.flatMap((b) => (b.kind === 'control' && b.selected ? [b.id] : [])),
       )
+      // A mark such as the open tab's ● replaces the ✓ of a selected item.
+      const marks = new Map(
+        frame.blocks.flatMap((b) =>
+          b.kind === 'control' && b.selected && b.mark ? [[b.id, b.mark]] : [],
+        ),
+      )
       for (const { label, id, field } of frame.controls) {
         const invoke = (value?: unknown) => {
           if (
@@ -149,8 +180,14 @@ export function printer(
           items.push({
             id,
             key: interactive ? (field ? 'Edit ' + id : label) : id + ' · ' + label,
-            label: field ? (field.slider ? id + '  ' + String(field.value ?? '') : 'Edit ' + id) : label,
-            selected: selected.has(id),
+            label: field
+              ? field.slider
+                ? id + '  ' + String(field.value ?? '')
+                : 'Edit ' + id
+              : marks.has(id)
+                ? marks.get(id) + ' ' + label
+                : label,
+            selected: selected.has(id) && !marks.has(id),
             run: () => invoke(),
           })
         }

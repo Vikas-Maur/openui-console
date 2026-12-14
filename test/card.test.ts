@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { card, type CardScreen } from '../src/card'
 import { registerFormatter, type JsonML } from '../src/formatters'
+import type { Block } from '../src/layout'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -147,4 +148,92 @@ it('pages the same with or without a status line', () => {
   expect(noisy.pages).toBe(quiet.pages)
   // Only the post beside the answer follows the conversation's height.
   expect(JSON.stringify(noisy.answer.slice(3))).toBe(JSON.stringify(quiet.answer.slice(3)))
+})
+
+it('frames a callout with its mark, a bold title and the description below', () => {
+  const frame = {
+    blocks: [
+      { kind: 'callout', variant: 'warning', title: 'Heads up', lines: ['Check the disk'] },
+    ] as Block[],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const { answer } = draw({ frame })
+  const json = JSON.stringify(answer)
+  expect(json).toContain('background:#1a1a1a;border-left:3px solid #c8c8c8')
+  expect(json).toMatch(/"font:600 15px[^"]*"\},"!  Heads up"\]/)
+  expect(json).toMatch(/"color:#dedede;font:14px[^"]*"\},"Check the disk"\]/)
+})
+
+it('frames code with its language inside, and pages by its lines', () => {
+  const code = Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n')
+  const frame = {
+    blocks: [
+      { kind: 'text', tone: 'code', text: code, language: 'ts' },
+      ...Array.from({ length: 3 }, () => ({ kind: 'text', tone: 'code', text: code })),
+    ] as Block[],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const { answer, pages } = draw({ frame, height: 386 })
+  const json = JSON.stringify(answer)
+  expect(json).toContain(
+    'background:#181818;border:1px solid #2a2a2a;border-radius:8px;padding:10px 14px',
+  )
+  expect(json).toMatch(/padding-bottom:4px"\},"ts"\]/)
+  // Twelve short lines are far taller than the same words on one line.
+  expect(pages).toBe(2)
+  const flat = {
+    ...frame,
+    blocks: frame.blocks.map((b) =>
+      b.kind === 'text' ? { ...b, text: b.text.replaceAll('\n', ' ') } : b,
+    ),
+  }
+  expect(draw({ frame: flat, height: 386 }).pages).toBe(1)
+})
+
+it('lays out a row of short cells as one table row', () => {
+  const frame = {
+    blocks: [
+      {
+        kind: 'row',
+        cells: [
+          [
+            { text: 'Visitors', tone: 'muted' },
+            { text: '8,320', tone: 'metric' },
+          ],
+          [{ text: 'Bounce', tone: 'muted' }],
+        ],
+      },
+    ] as Block[],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const { answer } = draw({ frame })
+  const json = JSON.stringify(answer)
+  expect(json).toMatch(
+    /\["table",\{[^}]*\},\["tr",\{\},\["td",.*"Visitors".*"8,320"\]\],\["td",.*"Bounce"/,
+  )
+})
+
+it('marks the open tab with ● and an accordion item without a tick', () => {
+  const frame = {
+    blocks: [
+      { kind: 'control', id: 'one', label: 'One', selected: true, mark: '●' } as const,
+      { kind: 'control', id: 'p', label: '▾  Price', selected: false } as const,
+    ],
+    controls: [
+      { id: 'one', label: 'One', run: () => {} },
+      { id: 'p', label: '▾  Price', run: () => {} },
+    ],
+    streaming: false,
+    loading: false,
+  }
+  const { answer, text } = draw({ frame })
+  expect(text(answer)).toContain('●  One')
+  expect(text(answer)).toContain('▾  Price')
+  expect(text(answer)).not.toContain('✓')
 })

@@ -1,5 +1,5 @@
 import { svgDataUrl } from './charts'
-import type { Frame } from './layout'
+import { calloutMark, type Frame } from './layout'
 import { choiceMark } from './fields'
 import type { Mode } from './output'
 
@@ -115,6 +115,14 @@ function rows(s: Screen) {
       } while (line)
     }
   }
+  /** Frame the rows since `start`: a background, a left edge, and the content indented. */
+  const frame = (start: number, background: string, left: string, indent: number) => {
+    for (const row of rows.slice(start))
+      row.svg =
+        rect(0, 0, inner, row.height, background) +
+        rect(0, 0, 3, row.height, left) +
+        `<g transform="translate(${indent} 0)">${row.svg}</g>`
+  }
   if (s.items) {
     if (!s.items.length && s.input.startsWith('/'))
       add(48, text(0, 28, 'No matches. Try another component name.', 16, muted))
@@ -184,12 +192,65 @@ function rows(s: Screen) {
       if (block.gap) add(10, '')
       if (tone === 'rule') add(13, rect(0, 6, inner, 1, edge))
       else if (tone === 'heading' || tone === 'metric') lines(value, 34, 23, white, 'system-ui', 600)
-      else if (tone === 'code') lines(value, 53, 14, white, mono)
-      else if (tone === 'muted') lines(value, 55, 14, muted)
+      else if (tone === 'large') lines(value, 38, 20, white)
+      else if (tone === 'code') {
+        const start = rows.length
+        add(8, '')
+        if (block.language) lines(block.language, 55, 12, muted, mono)
+        lines(value, 51, 14, white, mono)
+        add(8, '')
+        frame(start, '#181818', '#2a2a2a', 12)
+      } else if (tone === 'muted') lines(value, 55, 14, muted)
+      else if (tone === 'url') lines(value, 55, 13, muted, mono)
+      else if (tone === 'strong') lines(value, 55, 14, white, 'system-ui', 600)
       else if (['success', 'warning', 'error', 'accent', 'tag'].includes(tone)) {
-        const prefix = tone === 'success' ? '✓  ' : tone === 'warning' || tone === 'error' ? '!  ' : ''
-        lines(prefix + value, 48, 16, white, 'system-ui', 550)
+        const prefix =
+          tone === 'success' ? '✓  ' : tone === 'warning' ? '!  ' : tone === 'error' ? '✕  ' : ''
+        lines(prefix + value, 48, 16, white, 'system-ui', tone === 'error' ? 700 : 550)
       } else lines(value, 48, 16, white, 'system-ui', tone === 'subheading' ? 600 : 400)
+    } else if (block.kind === 'callout') {
+      // A framed note: the variant's mark and the title, then the description.
+      const start = rows.length
+      const mark = calloutMark[block.variant] + '  '
+      add(8, '')
+      if (block.title) lines(mark + block.title, 45, 15, white, 'system-ui', 600)
+      block.lines.forEach((value, i) => lines((block.title || i ? '' : mark) + value, 50, 14, '#dedede'))
+      add(8, '')
+      const edges = {
+        error: white,
+        warning: '#c8c8c8',
+        success: '#9a9a9a',
+        info: '#707070',
+        neutral: '#4a4a4a',
+      }
+      frame(start, '#1a1a1a', edges[block.variant], 14)
+    } else if (block.kind === 'row') {
+      // Short siblings side by side, a column each.
+      const w = inner / block.cells.length
+      const chars = Math.max(4, Math.floor(w / 9) - 2)
+      let svg = '',
+        height = 0
+      block.cells.forEach((cell, j) => {
+        let y = 0
+        for (const t of cell) {
+          const big = t.tone === 'heading' || t.tone === 'metric' || t.tone === 'large'
+          const size = big ? 21 : t.tone === 'muted' ? 13 : 15
+          const weight = t.tone === 'large' || t.tone === 'muted' || t.tone === 'text' ? 400 : 600
+          const limit = big ? Math.floor(chars * 0.7) : chars
+          svg += text(
+            j * w,
+            y + size + 1,
+            clip(t.text, limit),
+            size,
+            t.tone === 'muted' ? muted : white,
+            weight,
+          )
+          y += size + 9
+        }
+        if (j) svg += rect(j * w - 8, 2, 1, Math.max(y - 4, 10), edge)
+        height = Math.max(height, y)
+      })
+      add(height + 8, svg)
     } else if (block.kind === 'chart') {
       if (s.mode === 'compact') for (const line of block.lines) lines(line, 53, 14, muted, mono)
       else
@@ -271,7 +332,7 @@ function rows(s: Screen) {
           i,
         )
       } else {
-        const label = (block.selected ? '✓  ' : '') + clip(block.label, 41)
+        const label = (block.selected ? (block.mark ?? '✓') + '  ' : '') + clip(block.label, 41)
         const key = s.hints?.['c:' + block.id]
         const extra = key ? key.length * 9 + 15 : 0
         const w = Math.min(inner, Math.max(78, label.length * 9 + 30 + extra))
