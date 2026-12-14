@@ -59,7 +59,16 @@ function columns(tree: JsonML, drawn: ReturnType<typeof card>) {
   const side: JsonML = ['div', {}, top, bottom]
   const text = (node: JsonML | string): string =>
     typeof node === 'string' ? node : (node.slice(2) as (JsonML | string)[]).map(text).join('')
-  return { answer, side, height, composer: text(side).match(/›  (.*?)↑/)![1], text, ...drawn }
+  return {
+    ...drawn,
+    // The conversation column's height; drawn.height is the whole card's.
+    cardHeight: drawn.height,
+    answer,
+    side,
+    height,
+    composer: text(side).match(/›  (.*?)↑/)![1],
+    text,
+  }
 }
 
 it('keeps the conversation column one height while the prompt and the input grow', () => {

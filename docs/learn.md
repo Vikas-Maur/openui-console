@@ -108,7 +108,7 @@ Tab works, but it takes many presses on a busy screen. So the chat also lists ev
 
 A Console message can't change after it's logged. The first version cleared the Console and logged a new picture on each keystroke. Recorded at 60 frames per second, each clear left DevTools blank for 130 to 500 ms. That was the flicker. Appending without clearing left no blank frames.
 
-So every update appends one message. Its CSS starts with `padding-top:100vh`, a transparent area as tall as DevTools. The picture sits at the bottom. DevTools keeps the view scrolled to the newest message, so the new screen covers the old ones. Chrome doesn't tell the page how big the Console is, but CSS can use it. The picture width is `min(620px, 98%, (100vh - 100px) / ratio)`, so it fits the column and the visible height.
+So every update appends one message: a transparent spacer with the screen at its bottom, together about as tall as the Console. The page estimates that height from how much of the window DevTools took, and the spacer errs a little tall. DevTools keeps the view scrolled to the newest message, so the new screen covers the old ones, and scrolling up steps through earlier screens with only a small gap. Without an estimate, the spacer falls back to `vh`, which inside DevTools is the whole window. Chrome doesn't tell the page how big the Console is, but CSS can use it. The picture width is `min(620px, 98%, (100vh - 100px) / ratio)`, so it fits the column and the visible height.
 
 ### How clicks reach a control
 

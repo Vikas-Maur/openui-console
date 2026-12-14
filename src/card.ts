@@ -11,7 +11,15 @@ import {
   type Tone,
 } from './layout'
 import { caption, choiceMark, type Choice } from './fields'
-import { clip, glyph, keyboardHint, listStart, spacer, type Screen, type ScreenItem } from './screen'
+import {
+  clip,
+  glyph,
+  keyboardHint,
+  listStart,
+  spacerAbove,
+  type Screen,
+  type ScreenItem,
+} from './screen'
 
 // The clickable version of the screen, drawn to match the picture. Chrome draws
 // custom formatter output as real DOM, and a nested object with a body is a
@@ -401,12 +409,15 @@ export function card(s: CardScreen, on: CardActions): { view: object } & Paging 
   // Leave room for the panel's padding and the Console's own prompt line.
   // Only the Console decides, so typing or a status line never re-pages the answer.
   const room = s.height ? s.height - 70 : Infinity
-  let paging: Paging = { page: 0, pages: 1 }
-  if (s.items) items(s, on, content, mainWidth)
+  let paging: Paging = { page: 0, pages: 1, height: 0 }
+  if (s.items) paging.height = items(s, on, content, mainWidth)
   else paging = blocks(s, on, content, wide, mainWidth, room)
   if (!wide) panel.push(...top, ...middle, ...bottom)
   else panel.push(...columns(sideWidth, top, topHeight, bottom, bottomHeight, main))
-  return { view: formattable(panel), ...paging }
+  // The whole card: its padding and border, and the taller of its columns.
+  const sides = topHeight + bottomHeight
+  const height = 34 + (wide ? Math.max(sides, paging.height) : sides + paging.height)
+  return { view: formattable(panel), ...paging, height }
 }
 
 /** Split text at spaces into lines of at most these many characters, then clip. */
@@ -487,17 +498,19 @@ function columns(
  * Log the card under a full-width spacer. DevTools floats the source link at
  * the top right of each message and squeezes formatter output beside it. The
  * spacer is too wide to share that line, so it drops below the link, and the
- * card that follows it gets the whole column. Like a picture frame, it is one
- * viewport tall so the newest card covers every earlier message.
+ * card that follows it gets the whole column. Like a picture frame, it and the
+ * card are as tall as the Console, so the newest card covers earlier ones.
  */
-export const cardSpacer = `${spacer};padding-left:99%;line-height:0;font-size:0`
+export const cardSpacer = (height: number, consoleHeight?: number) =>
+  `${spacerAbove(Math.round(height) + 'px', consoleHeight)};padding-left:99%;line-height:0;font-size:0`
 
-function items(s: CardScreen, on: CardActions, add: Add, width: number) {
+/** Draws a list of templates or matches. Returns about how tall it is. */
+function items(s: CardScreen, on: CardActions, add: Add, width: number): number {
   const list = s.items!
   if (!list.length) {
     if (s.input.startsWith('/'))
       add(['div', { style: `color:${muted}` }, 'No matches. Try another component name.'])
-    return
+    return 22
   }
   if (list[0].glyph) {
     // Template tiles. Inline, so they wrap to one per line in a narrow column.
@@ -533,7 +546,9 @@ function items(s: CardScreen, on: CardActions, add: Add, width: number) {
       return button(header, () => on.item(item, i))
     })
     add(['div', { style: 'padding:14px 0 0 13px;line-height:0' }, ...tiles.flatMap((t) => [t, ' '])])
-    return
+    // Tiles are about 74px a row, two to a row when there is room.
+    const perRow = width >= 2 * tile + 40 ? 2 : 1
+    return 14 + Math.ceil(list.length / perRow) * (s.landscape ? 74 : 108)
   }
   const start = listStart(s.focus, list.length)
   const table: JsonML = ['table', { style: 'border-collapse:separate;border-spacing:0 5px' }]
@@ -563,6 +578,7 @@ function items(s: CardScreen, on: CardActions, add: Add, width: number) {
   add(table)
   if (list.length > 8)
     add(['div', { style: `color:${muted};font:13px ${mono}` }, `${list.length} matches · ↑ ↓ for more`])
+  return Math.min(8, list.length) * 42 + (list.length > 8 ? 20 : 0)
 }
 
 /** About how many lines of chips fit in a width. */
@@ -584,6 +600,8 @@ function chipLines(labels: string[], width: number, badges = false) {
 export interface Paging {
   page: number
   pages: number
+  /** About how tall the answer is, for the spacer above the card. */
+  height: number
 }
 
 function blocks(
@@ -1059,7 +1077,7 @@ function blocks(
   flush()
   if (!wide) {
     for (const p of parts) add(p.make(width))
-    return { page: 0, pages: 1 }
+    return { page: 0, pages: 1, height: parts.reduce((sum, p) => sum + p.height(width), 0) }
   }
   const half = Math.floor((width - 30) / 2)
   const total = parts.reduce((sum, p) => sum + p.height(width), 0)
@@ -1071,7 +1089,7 @@ function blocks(
     s.frame.more
   if (!alone && total <= room) {
     for (const p of parts) add(p.make(width))
-    return { page: 0, pages: 1 }
+    return { page: 0, pages: 1, height: total }
   }
   // Fill a column to the visible height, then the next, in the order written.
   // Two make a page. A heading never ends a column: it moves to the next.
@@ -1128,7 +1146,8 @@ function blocks(
     ])
     add(row(...nav))
   }
-  return { page, pages }
+  const tallest = Math.max(0, ...shown.map((c) => c.reduce((sum, p) => sum + p.height(half), 0)))
+  return { page, pages, height: tallest + (pages > 1 ? 50 : 0) }
 }
 
 function field(s: CardScreen, control: Control, focused: boolean, on: CardActions): JsonML {

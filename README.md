@@ -107,7 +107,7 @@ document.addEventListener('click', chat.start)
 chat.menu()
 ```
 
-Each update appends one new message instead of clearing the Console. A clear blanks DevTools for 100 to 500 ms, which is the flicker. Every message starts with a transparent spacer one viewport tall, and the Console stays scrolled to the bottom, so the newest screen covers the earlier ones. Scroll up to see them. The optional `clear` callback only releases old frames, and only between requests. Pass `clickable: false` to always draw the picture.
+Each update appends one new message instead of clearing the Console. A clear blanks DevTools for 100 to 500 ms, which is the flicker. Every message starts with a transparent spacer that makes it about as tall as the Console, and the Console stays scrolled to the bottom, so the newest screen covers the earlier ones. Scroll up to step through them. The optional `clear` callback only releases old frames, and only between requests. Pass `clickable: false` to always draw the picture.
 
 Use `chat.destroy()` to release the keyboard listeners and renderer. Remove the host's click listener with `document.removeEventListener('click', chat.start)`. For ordinary incremental logs, use `createConsoleUI()`. That adapter prints changed rows, tables and charts without taking over the keyboard or clearing the Console.
 

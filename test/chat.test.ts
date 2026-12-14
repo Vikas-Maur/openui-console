@@ -29,7 +29,9 @@ it('appends one full-height screen per update without clearing or prompting', as
   // Without DevTools formatters, the clickable attempt is an inert object above the picture.
   expect(log).toHaveBeenCalledTimes(2)
   expect(log.mock.calls[0][1]).toContain('padding-left:99%')
-  expect(log.mock.calls[1][1]).toMatch(/^padding-top:100vh;.*center bottom \/ contain/)
+  // The spacer and the picture together are as tall as the Console, not a whole window more.
+  expect(log.mock.calls[1][1]).toMatch(/^padding-top:max\(0px, calc\(100vh - 60px - min\(/)
+  expect(log.mock.calls[1][1]).toContain('center bottom / contain')
   expect(svg()).toContain('Lite 13')
   expect(svg()).toContain('Enable custom formatters')
   expect(svg()).toContain('<image')
@@ -317,7 +319,7 @@ it('uses short columns in a bottom dock and supports a text-only fallback', asyn
   expect(svg).toContain('Lite 13')
   expect(svg).toContain('<image')
   ui.mode('compact')
-  expect(log.mock.lastCall![1]).toBe('padding-top:100vh')
+  expect(log.mock.lastCall![1]).toMatch(/^padding-top:max\(0px, calc\(100vh - 60px - \d+px\)\)$/)
   expect(log.mock.lastCall![2]).toContain('Lite 13')
   expect(log.mock.lastCall![2]).not.toContain('base64')
 })

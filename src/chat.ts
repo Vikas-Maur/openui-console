@@ -1,7 +1,7 @@
 import { createConsoleUI, catalog, type Options, type Control } from './index'
 import { card, cardSpacer, type CardActions } from './card'
 import { onFormatted, registerFormatter, wasFormatted } from './formatters'
-import { listStart, screen, printScreen, spacer, type ScreenItem } from './screen'
+import { listStart, screen, printScreen, spacerAbove, type ScreenItem } from './screen'
 import { calloutMark } from './layout'
 
 export interface Reply {
@@ -419,7 +419,7 @@ export function createConsoleChat(options: ChatOptions) {
       )
       logging = true
       try {
-        out.log('%c ', cardSpacer, drawn.view)
+        out.log('%c ', cardSpacer(drawn.height, height), drawn.view)
       } finally {
         logging = false
       }
@@ -462,10 +462,10 @@ export function createConsoleChat(options: ChatOptions) {
         }
       if (status) lines.push(status)
       if (active) lines.push('> ' + visibleInput)
-      out.log('%c%s', spacer, lines.join('\n'))
+      out.log('%c%s', spacerAbove(lines.length * 18 + 'px', height), lines.join('\n'))
       return
     }
-    printScreen(out, picture, ui.displayMode === 'wide' ? Math.max(maxWidth, 900) : maxWidth)
+    printScreen(out, picture, ui.displayMode === 'wide' ? Math.max(maxWidth, 900) : maxWidth, height)
   }
   // Clicks arrive from whichever frame the person clicked, so act on the
   // current program and ignore controls that no longer exist.

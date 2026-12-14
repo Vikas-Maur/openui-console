@@ -523,22 +523,28 @@ export function screen(s: Screen) {
 /**
  * DevTools cannot edit a message, and console.clear() blanks the panel for a
  * few hundred milliseconds. So every frame is a new message: a transparent
- * spacer one viewport tall with the picture at its bottom. The Console stays
- * scrolled to the newest message, which covers everything logged before it.
- * The picture also shrinks to fit the visible height. Chrome reports neither
- * size to the page, but CSS can use the DevTools viewport (`vh`) and the
- * message column (`%`).
+ * spacer with the screen at its bottom, together as tall as the Console. The
+ * Console stays scrolled to the newest message, which covers everything logged
+ * before it, and scrolling up steps through earlier screens without gaps.
+ * Chrome reports neither size to the page. The host's guess at the Console's
+ * height sizes the spacer. Without one, `vh` is the only measure, and it is the
+ * whole DevTools window, page included, so the spacer is far taller. It errs a
+ * little tall either way, so an earlier screen never peeks in above.
  */
-export const spacer = 'padding-top:100vh'
+export const spacerAbove = (content: string, consoleHeight?: number) =>
+  consoleHeight
+    ? `padding-top:max(0px, calc(${Math.round(consoleHeight) - 8}px - ${content}))`
+    : `padding-top:max(0px, calc(100vh - 60px - ${content}))`
 export function printScreen(
   out: Pick<Console, 'log'>,
   picture: ReturnType<typeof screen>,
   maxWidth: number,
+  consoleHeight?: number,
 ) {
   const ratio = +(picture.height / picture.width).toFixed(4)
   const width = `min(${Math.round(maxWidth)}px, 98%, calc((100vh - 100px) / ${ratio}))`
   out.log(
     '%c ',
-    `${spacer};padding-right:calc(${width} / 2);padding-bottom:calc(${width} * ${ratio});padding-left:calc(${width} / 2);line-height:0;font-size:0;background:url("${svgDataUrl(picture.svg)}") center bottom / contain no-repeat`,
+    `${spacerAbove(`${width} * ${ratio}`, consoleHeight)};padding-right:calc(${width} / 2);padding-bottom:calc(${width} * ${ratio});padding-left:calc(${width} / 2);line-height:0;font-size:0;background:url("${svgDataUrl(picture.svg)}") center bottom / contain no-repeat`,
   )
 }
