@@ -1,7 +1,7 @@
 import { svgDataUrl } from './charts'
 import { formattable, type JsonML } from './formatters'
 import type { Control } from './layout'
-import { glyph, keyboardHint, listStart, spacer, type Screen, type ScreenItem } from './screen'
+import { clip, glyph, keyboardHint, listStart, spacer, type Screen, type ScreenItem } from './screen'
 
 // The clickable version of the screen, drawn to match the picture. Chrome draws
 // custom formatter output as real DOM, and a nested object with a body is a
@@ -119,8 +119,15 @@ export function card(s: CardScreen, on: CardActions): object {
   ]
   const side: JsonML[] = []
   const main: JsonML[] = []
-  const toSide: Add = (...items) => side.push(...items)
+  // The conversation's height, known exactly in a wide dock. Every line there
+  // has a fixed height and never wraps, so the answer can line up beside it.
+  let sideHeight = 0
+  const toSide = (item: JsonML, height = 0) => {
+    side.push(item)
+    sideHeight += height
+  }
   const toMain: Add = (...items) => main.push(...items)
+  const one = wide ? ';white-space:nowrap' : ''
   const label = s.frame.streaming
     ? 'Streaming…'
     : s.frame.loading
@@ -128,38 +135,76 @@ export function card(s: CardScreen, on: CardActions): object {
       : s.active
         ? 'Keyboard on'
         : 'DevTools'
-  toSide([
-    'div',
-    { style: `border-bottom:1px solid ${edge};padding-bottom:12px;margin-bottom:14px;line-height:28px` },
+  toSide(
     [
-      'span',
-      { style: `background:${logo} center / 29px 26px no-repeat;padding:0 14.5px;margin-right:12px` },
-      '',
+      'div',
+      {
+        style: `border-bottom:1px solid ${edge};padding-bottom:12px;margin-bottom:14px;line-height:28px`,
+      },
+      [
+        'span',
+        { style: `background:${logo} center / 29px 26px no-repeat;padding:0 14.5px;margin-right:12px` },
+        '',
+      ],
+      ['span', { style: `font:620 18px ${sans}` }, 'OpenUI Console'],
+      right(28, `color:${muted};font:500 13px ${mono}`, label),
     ],
-    ['span', { style: `font:620 18px ${sans}` }, 'OpenUI Console'],
-    right(28, `color:${muted};font:500 13px ${mono}`, label),
-  ])
+    55,
+  )
   if (s.title)
-    toSide(['div', { style: `font:560 23px ${sans};padding-bottom:10px;line-height:1.3` }, s.title])
+    toSide(
+      [
+        'div',
+        { style: `font:560 23px ${sans};padding-bottom:10px;line-height:30px${one}` },
+        wide ? clip(s.title, 38) : s.title,
+      ],
+      40,
+    )
   else if (s.prompt) {
     if (s.previousPrompt && s.previousPrompt !== s.prompt)
-      toSide(['div', { style: `color:${muted};font-size:13px` }, '↳  ' + s.previousPrompt])
-    toSide([
-      'div',
-      { style: 'padding-bottom:10px;font-size:16px' },
-      ['span', { style: `color:${muted};font:600 12px ${mono};padding-right:12px` }, 'YOU'],
-      s.prompt,
-    ])
+      toSide(
+        [
+          'div',
+          { style: `color:${muted};font-size:13px;line-height:19px${one}` },
+          '↳  ' + (wide ? clip(s.previousPrompt, 64) : s.previousPrompt),
+        ],
+        19,
+      )
+    const you: JsonML = [
+      'span',
+      { style: `color:${muted};font:600 12px ${mono};padding-right:12px` },
+      'YOU',
+    ]
+    const prompt = wide ? split(s.prompt, [50, 56]) : [s.prompt]
+    toSide(
+      [
+        'div',
+        { style: 'padding-bottom:10px;font-size:16px;line-height:23px' + one },
+        ...prompt.map((line, i): JsonML => ['div', {}, ...(i ? [] : [you]), line]),
+      ],
+      10 + 23 * prompt.length,
+    )
   }
   // A short, wide dock shows the conversation on the left and the result on
   // the right, like the picture. Otherwise everything is one column.
   const sideWidth = 440
-  const mainWidth = wide ? width - sideWidth - 130 : width - 42
-  const content = wide ? toMain : toSide
+  // Panel padding and border, the gap after the conversation and the divider,
+  // less a margin because the Console's true width is a guess.
+  const mainWidth = wide ? width - 42 - sideWidth - 67 - 16 : width - 42
+  const content = wide ? toMain : (...items: JsonML[]) => items.forEach((item) => toSide(item))
   if (s.items) items(s, on, content, mainWidth)
   else blocks(s, on, content, wide, mainWidth)
-  for (const line of s.status ? [s.status] : [])
-    toSide(['div', { style: 'color:#dedede;padding-top:8px' }, line])
+  if (s.status) {
+    const status = wide ? split(s.status, [58, 58]) : [s.status]
+    toSide(
+      [
+        'div',
+        { style: `color:#dedede;padding-top:8px;line-height:22px${one}` },
+        ...status.map((line): JsonML => ['div', {}, line]),
+      ],
+      8 + 22 * status.length,
+    )
+  }
   // Navigation that the keyboard reaches with slash commands.
   const nav: JsonML[] = []
   const command = (name: Parameters<CardActions['command']>[0], text: string) =>
@@ -170,22 +215,84 @@ export function card(s: CardScreen, on: CardActions): object {
     if (s.hasHistory) command('history', 'History')
     if (s.hasSource && !s.sourceView) command('source', 'Source')
   }
-  if (nav.length) toSide(row(...nav))
-  toSide(composer(s))
-  toSide(['div', { style: `color:${muted};font:13px ${mono};padding-top:10px` }, keyboardHint(s)])
+  if (nav.length) {
+    const r = row(...nav)
+    r[1] = { style: (r[1].style as string) + one }
+    toSide(r, 50)
+  }
+  toSide(composer(s), s.active ? 74 : s.input ? 64 : 44)
+  toSide(
+    [
+      'div',
+      { style: `color:${muted};font:13px ${mono};padding-top:10px;line-height:19px${one}` },
+      keyboardHint(s),
+    ],
+    29,
+  )
   if (!wide) panel.push(...side)
-  else
-    panel.push([
-      'table',
-      { style: 'border-collapse:collapse' },
-      [
-        'tr',
-        {},
-        ['td', { style: 'padding:0 36px 0 0' }, strut(sideWidth), ...side],
-        ['td', { style: `padding:0 0 0 30px;border-left:1px solid ${edge}` }, ...main],
-      ],
-    ])
+  else panel.push(...columns(sideWidth, side, sideHeight, main))
   return formattable(panel)
+}
+
+/** Split text at spaces into lines of at most these many characters, then clip. */
+function split(text: string, widths: number[]): string[] {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ')
+  const lines: string[] = []
+  for (const [i, width] of widths.entries()) {
+    if (!words.length) break
+    if (i === widths.length - 1) {
+      lines.push(clip(words.join(' '), width))
+      break
+    }
+    let line = words.shift()!
+    while (words.length && line.length + 1 + words[0].length <= width) line += ' ' + words.shift()
+    lines.push(clip(line, width))
+  }
+  return lines.length ? lines : ['']
+}
+
+// Starts a column, so two inline columns share a first baseline.
+const firstLine: JsonML = [
+  'div',
+  { style: 'font:1px monospace;line-height:1px;color:transparent' },
+  '\u200b',
+]
+// Invisible words with no height, so an inline column always takes the full
+// width it is given rather than shrinking to fit a short answer.
+const fill: JsonML = [
+  'div',
+  { style: 'font:1px monospace;line-height:0;color:transparent' },
+  'x '.repeat(1500),
+]
+
+/**
+ * The conversation beside the answer, without moving either. DevTools removes
+ * width, display, float and vertical-align, and table cells are always
+ * centred, so a growing answer would drift and push the conversation around.
+ *
+ * The answer is an inline object on one line with an invisible post exactly as
+ * tall as the conversation. Inline boxes line up on their first baseline, so
+ * the answer starts at the top and the line is as tall as the taller of the
+ * two. The conversation follows, pulled up by its own height. It sits at the
+ * top beside a short answer and at the bottom beside a long one, where
+ * DevTools keeps the newest output in view, so the composer stays on screen.
+ */
+function columns(sideWidth: number, side: JsonML[], sideHeight: number, main: JsonML[]): JsonML[] {
+  const inline = (...children: JsonML[]): JsonML => [
+    'object',
+    { object: formattable(['div', { style: 'white-space:normal' }, firstLine, ...children]) },
+  ]
+  return [
+    [
+      'div',
+      {
+        style: `white-space:nowrap;margin-left:${sideWidth + 36}px;padding-left:30px;border-left:1px solid ${edge}`,
+      },
+      inline(['div', { style: `padding-top:${Math.max(0, sideHeight - 1)}px` }]),
+      inline(fill, ...main),
+    ],
+    ['div', { style: `margin-top:-${sideHeight}px;margin-right:calc(100% - ${sideWidth}px)` }, ...side],
+  ]
 }
 
 /**
@@ -479,11 +586,29 @@ function composer(s: CardScreen): JsonML {
         s.input ? 'Click the page to keep typing' : 'Click the page to start typing',
       ],
       s.input
-        ? ['div', { style: `color:${muted};font:14px ${mono};padding-left:34px` }, '›  ' + s.input]
+        ? [
+            'div',
+            {
+              style: `color:${muted};font:14px ${mono};padding-left:34px;line-height:20px;white-space:nowrap`,
+            },
+            '›  ' + clip(s.input, 44),
+          ]
         : '',
     ]
   const placeholder = s.editing ? 'Enter ' + s.editing : 'Ask for a UI or type / to browse'
-  const text = s.input && !s.editing ? s.input.slice(0, s.cursor) + '│' + s.input.slice(s.cursor) : ''
+  // The box never grows. Like the picture, it shows the part around the cursor.
+  const fit = 33
+  const start = Math.max(0, s.cursor - fit)
+  const shown = s.input.slice(start, start + fit)
+  const at = s.cursor - start
+  const text =
+    s.input && !s.editing
+      ? (start ? '…' : '') +
+        shown.slice(0, at) +
+        '│' +
+        shown.slice(at) +
+        (start + fit < s.input.length ? '…' : '')
+      : ''
   return [
     'div',
     {

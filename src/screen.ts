@@ -46,7 +46,7 @@ const escape = (s: string) =>
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
-const clip = (s: string, n: number) => (s.length <= n ? s : s.slice(0, Math.max(1, n - 1)) + '…')
+export const clip = (s: string, n: number) => (s.length <= n ? s : s.slice(0, Math.max(1, n - 1)) + '…')
 const rect = (x: number, y: number, w: number, h: number, color: string, r = 0, stroke = 'none') =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${color}" rx="${r}" stroke="${stroke}"/>`
 const text = (

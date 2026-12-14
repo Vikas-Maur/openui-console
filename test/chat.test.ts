@@ -461,6 +461,8 @@ it('streams prose word by word with a caret and keeps paragraph breaks', async (
   // Some frame shows the paragraph part written, ending on a whole word and a caret.
   expect(pictures.some((svg) => /First[^<]* ▍</.test(svg))).toBe(true)
   expect(pictures.some((svg) => /\w▍|▍\w/.test(svg))).toBe(false)
+  // A bold mark whose pair has not arrived yet never shows.
+  expect(pictures.some((svg) => svg.includes('**'))).toBe(false)
   expect(ui.source).not.toContain('▍')
   expect(ui.frame.blocks).toEqual([
     { kind: 'text', tone: 'text', text: 'First paragraph about stars and their long lives.' },

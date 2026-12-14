@@ -75,6 +75,8 @@ export const symbol = (name: unknown) => {
 const inline = (text: string) =>
   text
     .replace(/\*\*(.+?)\*\*|__(.+?)__/g, '$1$2')
+    // An opening mark whose pair has not streamed in yet.
+    .replace(/\*\*|__/g, '')
     .replace(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=[\s.,;:!?)]|$)/g, '$1$2')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
