@@ -519,6 +519,8 @@ export function createConsoleChat(options: ChatOptions) {
       else void ask('/source').catch(error)
     },
   }
+  /** The screen a streaming answer replaced, to return to if it stops. */
+  let streamingFrom: (typeof backStack)[number] | undefined
   /** Screens to go back to, newest last, each with what the person had changed. */
   const backStack: {
     source: string
@@ -583,11 +585,21 @@ export function createConsoleChat(options: ChatOptions) {
     if (!job && !ui.frame.streaming) return
     job?.abort()
     job = undefined
+    const before = streamingFrom
+    streamingFrom = undefined
     if (ui.frame.streaming) dispose()
     reset()
     home = waiting ? waiting.home : !ui.source
     waiting = undefined
     status = 'Stopped.'
+    // A partial answer is never kept, so return to the screen the request
+    // replaced, as the person left it.
+    if (before?.source) {
+      prompt = before.prompt
+      previousPrompt = before.previousPrompt
+      ui.render(before.source, before.saved)
+      home = false
+    }
     draw()
   }
   function error(e: unknown) {
@@ -730,7 +742,14 @@ export function createConsoleChat(options: ChatOptions) {
         if (!streamed) waiting = undefined
         if (answer.patch !== undefined) ui.patch(answer.patch)
         else if (typeof answer.source === 'string') ui.render(answer.source)
-        else if (answer.source) await ui.stream(smooth(answer.source, current.signal))
+        else if (answer.source) {
+          streamingFrom = before
+          try {
+            await ui.stream(smooth(answer.source, current.signal))
+          } finally {
+            if (streamingFrom === before) streamingFrom = undefined
+          }
+        }
         if (current.signal.aborted) return
         // A stream shows its newest page as it arrives. Read it from the start.
         page = 0

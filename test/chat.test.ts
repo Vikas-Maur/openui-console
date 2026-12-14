@@ -297,6 +297,39 @@ it('paints partial streams, stops on Escape and rejects late chunks', async () =
   expect(svg()).not.toContain('Too late')
 })
 
+it('returns to the screen it replaced, as left, when a stream is stopped', async () => {
+  let resume!: () => void
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  const { ui, svg } = setup(async (text) => {
+    if (text !== 'planets') return replyFor(text, '')
+    return {
+      source: (async function* () {
+        yield 'root = Card([title, later])\ntitle = TextContent("Planet comparison")\n'
+        await gate
+        yield 'later = TextContent("Too late")'
+      })(),
+    }
+  })
+  ui.start()
+  await ui.ask('compare laptops')
+  await ui.ask('16 GB or more')
+  const laptops = ui.source
+  const task = ui.ask('planets')
+  await vi.waitFor(() => expect(svg()).toContain('Planet comparison'))
+  await ui.key('Escape')
+  expect(ui.source).toBe(laptops)
+  expect(ui.state.$pro).toBe(true)
+  expect(svg()).toContain('Stopped.')
+  expect(svg()).toContain('compare laptops')
+  expect(svg()).not.toContain('Lite 13')
+  resume()
+  await task
+  expect(ui.source).toBe(laptops)
+  expect(svg()).not.toContain('Too late')
+})
+
 it('paginates long content and navigates to controls outside the first page', async () => {
   const { ui, svg } = setup()
   ui.start()
