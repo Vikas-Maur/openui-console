@@ -60,12 +60,15 @@ try {
     [1440, 360],
   ]) {
     await page.setViewportSize({ width, height })
+    // The first screen fits the window. The component gallery below it may
+    // scroll, but nothing scrolls sideways.
     assert(
       await page.evaluate(
         () =>
           document.documentElement.scrollWidth <= innerWidth &&
-          document.documentElement.scrollHeight <= innerHeight,
+          document.querySelector('.hero').getBoundingClientRect().bottom <= innerHeight + 1,
       ),
+      `layout at ${width}×${height}`,
     )
   }
   assert.match(screen(), /What would you like to see/)
@@ -156,7 +159,10 @@ try {
   // Updates append. The demo clears only between requests, after 150 frames.
   const clears = logs.filter(([type]) => type === 'clear').length
   assert(clears <= Math.ceil(logs.length / 150), `${clears} clears for ${logs.length} logs`)
-  assert.equal(await page.locator('input,textarea,table,[contenteditable]').count(), 0)
+  // Nothing on the page takes typing, and the first screen shows no generated UI.
+  // The component gallery below it draws previews, tables included.
+  assert.equal(await page.locator('input,textarea,[contenteditable]').count(), 0)
+  assert.equal(await page.locator('.hero table').count(), 0)
   await key('Escape')
   assert.equal(await page.evaluate(() => window.ui.isActive()), false)
   assert.equal(logs.filter(([, line]) => line.includes('click (…)')).length, 0)
