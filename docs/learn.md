@@ -98,7 +98,9 @@ Run `ui.patch('title = CardHeader("Group size " + $count)')`. The label changes 
 
 ### How the keyboard reaches a control
 
-[chat.ts](../src/chat.ts) tracks a control index, an option index and an input buffer. The host opts in with `attach(window)` and `start()`. Moving the selection changes the highlight. Pressing Enter finds the current control and calls `ui.click` or `ui.fill`. An edit stays in the buffer until Enter commits it. Escape discards the draft. Window blur pauses keyboard handling.
+[chat.ts](../src/chat.ts) tracks a control index, an option index and an input buffer. The host opts in with `attach(window)`. The page's own focus event turns the keyboard on, and blur pauses it, so a click anywhere on the page is enough. While the page has no focus, the screen draws no input box, only **Click the page to start typing**. Moving the selection changes the highlight. Pressing Enter finds the current control and calls `ui.click` or `ui.fill`. An edit stays in the buffer until Enter commits it. Escape discards the draft.
+
+Tab works, but it takes many presses on a busy screen. So the chat also lists everything pressable on the screen in reading order: tiles, buttons, each option of a choice, sliders and text fields. The same list numbers the hint badges and fills the **Ctrl K** palette. With nine or fewer targets a digit presses one directly. With more, every badge has two digits, so a single digit is never ambiguous. Badges appear only while the prompt is empty, so digits inside a request stay text.
 
 [screen.ts](../src/screen.ts) lays out text, table cells, charts and controls in one SVG. Long responses get pages. Moving to a control selects the page that contains it. A shallow bottom dock puts the composer and two output columns side by side. Chrome scales the single background as the Console changes width.
 
@@ -116,7 +118,13 @@ DevTools never sends mouse events to the page. Chrome's custom formatters are th
 
 Chrome calls the formatter while the page logs, so the chat knows right away whether the setting is on. If it isn't, it logs the picture instead. If DevTools opens later and formats a stored message, the chat switches to buttons.
 
-DevTools removes `width`, `height`, `display` and flex from formatter styles. The layout uses padding, line height, tables and a percentage `margin-right` to cap the width. DevTools also floats each message's source link at the top right and squeezes formatter output beside it. A full-width `%c` spacer goes first, drops below the link, and leaves the whole column to the card.
+DevTools filters formatter styles. Probing it in Chrome showed that `width`, `height`, `display`, flex, `vertical-align`, `position`, `box-shadow`, `outline` and `opacity` are removed, while padding, margins, borders, backgrounds, fonts, `text-align` and `white-space` survive. So sizes come from struts: empty blocks with a fixed `padding-left`. A table cell or tile can't get narrower than its strut, which is how the template tiles get equal widths. A percentage `margin-right` caps the card's width. The page guesses the Console's width from the window, since DevTools takes the width or height the page lost when docked.
+
+A button's header can be a whole block, so a tile is one large click target. Chrome paints the disclosure arrow on top of everything we draw, so the card places it inside each button's left padding, where it reads as a small marker. DevTools also floats each message's source link at the top right and squeezes formatter output beside it. A full-width `%c` spacer goes first, drops below the link, and leaves the whole column to the card.
+
+### Where free-form answers come from
+
+The local parser covers the templates and component names. On the hosted demo, anything else goes to [api/generate.ts](../api/generate.ts). The Vercel function sends the reference library's OpenUI system prompt to Gemini, turns its server-sent events into plain text and streams that back. The page treats it like any other OpenUI stream: the shell appears with the first line, then the chart and table fill in. A follow-up to a generated program sends that program along, and the model returns an edited version.
 
 ## 4. Stream an answer in pieces
 

@@ -1,7 +1,7 @@
 import { catalog, createConsoleChat } from '../src'
 import { componentSource } from './catalog'
 import { examples, type Example } from './examples'
-import { replyFor, templates, templateNames } from './requests'
+import { replyFor, templates, templateNames, type Reply } from './requests'
 
 const glyphs = {
   Traffic: 'line',
@@ -19,6 +19,54 @@ async function* chunks(source: string, signal?: AbortSignal) {
     if (lines.length < 100) await new Promise((resolve) => setTimeout(resolve, 70))
   }
 }
+// Requests that match nothing local go to a live model when the page is served
+// with the /api/generate function (on Vercel). Offline copies and the dev
+// server have no endpoint, so they keep the local answer.
+const live = location.protocol === 'https:' || location.protocol === 'http:'
+let liveSource = ''
+async function* openui(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  const fence = /^\s*```/
+  let pending = '',
+    all = ''
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      pending += decoder.decode(value, { stream: true })
+      const cut = pending.lastIndexOf('\n') + 1
+      if (!cut) continue
+      const lines = pending
+        .slice(0, cut)
+        .split('\n')
+        .filter((line) => !fence.test(line))
+        .join('\n')
+      pending = pending.slice(cut)
+      all += lines
+      if (lines) yield lines
+    }
+    if (pending && !fence.test(pending)) {
+      all += pending
+      yield pending
+    }
+  } finally {
+    liveSource = all.trim()
+    reader.cancel().catch(() => {})
+  }
+}
+async function generate(prompt: string, previous: string, signal: AbortSignal) {
+  const response = await fetch('/api/generate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt, previous }),
+    signal,
+  }).catch(() => undefined)
+  if (!response || [404, 405, 501].includes(response.status)) return
+  if (!response.ok || !response.body)
+    return { message: (await response.text().catch(() => '')) || 'The model request failed.' }
+  return { message: 'Generated live with Gemini.', source: openui(response.body) }
+}
 const ui = createConsoleChat({
   // Only used to release old frames now and then. Updates never clear.
   clear: () => console.clear(),
@@ -28,10 +76,13 @@ const ui = createConsoleChat({
     const gap = window.outerHeight - window.innerHeight
     const landscape =
       gap > 220 && window.outerWidth - window.innerWidth < 160 && window.innerWidth >= 850
+    // Docked at the side, DevTools takes the width the page lost.
+    const side = window.outerWidth - window.innerWidth
     return {
       landscape,
+      width: landscape ? window.innerWidth - 40 : side > 300 ? side - 60 : undefined,
       maxWidth: landscape
-        ? Math.min(1500, Math.max(980, (gap - 210) * 5.5))
+        ? Math.min(window.innerWidth - 60, 1500, Math.max(980, (gap - 210) * 5.5))
         : Math.min(620, Math.max(380, (window.innerHeight - 104) * 0.72)),
     }
   },
@@ -40,8 +91,14 @@ const ui = createConsoleChat({
     prompt: templates[name].prompt,
     glyph: glyphs[name],
   })),
-  respond(text, previous, signal) {
-    const reply = replyFor(text, previous)
+  async respond(text, previous, signal) {
+    const reply: Reply = replyFor(text, previous)
+    // Follow-ups to a generated program also go back to the model.
+    const followUp = !!previous && previous.trim() === liveSource
+    if (live && (reply.unmatched || (followUp && (reply.patch !== undefined || !reply.source)))) {
+      const answer = await generate(text, followUp ? previous : '', signal)
+      if (answer) return answer
+    }
     if (reply.patch || !reply.source) return reply
     return { source: ui.isActive() ? chunks(reply.source, signal) : reply.source }
   },

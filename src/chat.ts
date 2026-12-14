@@ -1,7 +1,7 @@
 import { createConsoleUI, catalog, type Options, type Control } from './index'
 import { card, cardSpacer, type CardActions } from './card'
 import { onFormatted, registerFormatter, wasFormatted } from './formatters'
-import { screen, printScreen, spacer, type ScreenItem } from './screen'
+import { listStart, screen, printScreen, spacer, type ScreenItem } from './screen'
 
 export interface Reply {
   message?: string
@@ -22,7 +22,11 @@ export interface ChatOptions extends Omit<Options, 'interactive' | 'frameOnly' |
    * (DevTools Settings › Console). Otherwise draw a picture. Default true.
    */
   clickable?: boolean
-  viewport?: () => { landscape: boolean; maxWidth: number }
+  /**
+   * Layout hints. `maxWidth` sizes the picture. `width` is the best guess at
+   * the Console's message column, which sizes the clickable card.
+   */
+  viewport?: () => { landscape: boolean; maxWidth: number; width?: number }
 }
 const clean = (s: string) =>
   s
@@ -30,7 +34,12 @@ const clean = (s: string) =>
     .replace(/^[▸▾]\s*/, '')
     .trim()
 const wrap = (index: number, length: number) => (length ? (index + length) % length : -1)
-type Item = ScreenItem & { prompt: string }
+type Item = ScreenItem & { prompt: string; run?: () => unknown }
+/** Something one keypress or a palette entry can do on the current screen. */
+type Target = { id: string; label: string; detail: string; run: () => unknown }
+/** Single digits for up to nine targets, otherwise two digits: 11–19, 21–29… */
+const hintKey = (i: number, count: number) =>
+  count <= 9 ? String(i + 1) : String(Math.floor(i / 9) + 1) + String((i % 9) + 1)
 
 export function createConsoleChat(options: ChatOptions) {
   const out = options.console ?? console
@@ -49,8 +58,10 @@ export function createConsoleChat(options: ChatOptions) {
     choice = 0,
     page = 0,
     pageCount = 1,
-    last = ''
+    last = '',
+    pendingHint = ''
   let editing: Control | undefined
+  let typing: ReturnType<typeof setTimeout> | undefined
   let job: AbortController | undefined
   let keysController: AbortController | undefined
   // Whether DevTools drew our last formatted object. Unknown until we try.
@@ -90,6 +101,12 @@ export function createConsoleChat(options: ChatOptions) {
       const q = clean(input.slice(1)).replace(/\s+/g, '')
       const commands = ['templates', 'history', 'source', 'help', 'compact', 'standard', 'wide']
       return [
+        ...(home ? [] : controlTargets()).map((t) => ({
+          label: t.label,
+          detail: t.detail,
+          prompt: t.label,
+          run: t.run,
+        })),
         ...commands.map((name) => ({ label: '/' + name, detail: 'Command', prompt: '/' + name })),
         ...templates.map((t) => ({ label: t.label, detail: 'Template', prompt: t.prompt })),
         ...Object.keys(catalog).map((name) => ({ label: name, detail: 'Component', prompt: name })),
@@ -103,7 +120,82 @@ export function createConsoleChat(options: ChatOptions) {
       }))
     return home ? templates : undefined
   }
+  // Everything that can be pressed on screen, in reading order. The same list
+  // numbers the hint keys and fills the action palette.
+  function targets(): Target[] {
+    if (sourceView) return []
+    const items = palette()
+    if (items) {
+      const start = items[0]?.glyph ? 0 : listStart(focus, items.length)
+      const end = items[0]?.glyph ? items.length : start + 8
+      return items.slice(start, end).map((item, i) => ({
+        id: 'i:' + (start + i),
+        label: item.label,
+        detail: item.detail ?? 'Open',
+        run: () => choose(item, start + i),
+      }))
+    }
+    return controlTargets()
+  }
+  function controlTargets(): Target[] {
+    const list: Target[] = []
+    const controls = ui.frame.controls
+    for (const block of ui.frame.blocks) {
+      if (block.kind !== 'control') continue
+      const index = controls.findIndex((c) => c.id === block.id)
+      const control = controls[index]
+      if (!control) continue
+      const field = control.field
+      const at = () => {
+        editing = undefined
+        draft()
+        select(index)
+      }
+      if (!field)
+        list.push({
+          id: 'c:' + control.id,
+          label: block.label,
+          detail: 'Button',
+          run: () => (at(), apply(control)),
+        })
+      else if (!field.slider && field.choices?.length && field.choices.length <= 12)
+        field.choices.forEach((option, k) =>
+          list.push({
+            id: 'o:' + control.id + ':' + k,
+            label: option.label,
+            detail: control.id,
+            run: () => {
+              at()
+              choice = k
+              return apply(control, option.value)
+            },
+          }),
+        )
+      else
+        list.push({
+          id: 'c:' + control.id,
+          label: control.id,
+          detail: field.slider ? 'Adjust' : 'Edit',
+          run: () => {
+            at()
+            if (field.slider) {
+              status = '← → to adjust ' + control.id + '. Enter types a value.'
+              return draw()
+            }
+            return activate(control)
+          },
+        })
+    }
+    return list
+  }
+  function hints(): Record<string, string> | undefined {
+    if (!active || input || editing || job || ui.frame.streaming) return
+    const list = targets()
+    return Object.fromEntries(list.map((t, i) => [t.id, hintKey(i, list.length)]))
+  }
   function draw(force = false) {
+    clearTimeout(typing)
+    typing = undefined
     const items = palette()
     const frame: typeof ui.frame = sourceView
       ? {
@@ -121,7 +213,11 @@ export function createConsoleChat(options: ChatOptions) {
           : home
             ? 'What would you like to see?'
             : ''
-    const { landscape, maxWidth } = options.viewport?.() ?? { landscape: false, maxWidth: 620 }
+    const {
+      landscape,
+      maxWidth,
+      width: column,
+    } = options.viewport?.() ?? { landscape: false, maxWidth: 620 }
     const visibleInput = editing?.field?.sensitive ? '•'.repeat(input.length) : input
     const state = {
       landscape,
@@ -140,11 +236,13 @@ export function createConsoleChat(options: ChatOptions) {
       sourceView,
       page,
       mode: ui.displayMode,
+      hints: hints(),
+      pendingHint,
     }
     const picture = screen({ ...state, clickHint: canClick && clickable !== true })
     page = picture.index
     pageCount = picture.pages
-    const signature = ui.displayMode + maxWidth + picture.svg
+    const signature = ui.displayMode + maxWidth + '/' + column + picture.svg
     if (!force && last === signature) return
     last = signature
     frames++
@@ -157,6 +255,10 @@ export function createConsoleChat(options: ChatOptions) {
           home: items !== undefined && items === templates,
           hasHistory: history.length > 0,
           hasSource: !!ui.source,
+          maxWidth: Math.min(
+            column ?? Infinity,
+            landscape ? 1500 : ui.displayMode === 'wide' ? 960 : 640,
+          ),
         },
         actions,
       )
@@ -234,6 +336,12 @@ export function createConsoleChat(options: ChatOptions) {
     },
   }
   async function choose(item: Item, index: number) {
+    if (item.run) {
+      draft()
+      select()
+      status = ''
+      return item.run()
+    }
     const entry = browsingHistory ? history[index] : undefined
     if (!entry || entry.prompt !== item.prompt) return ask(item.prompt)
     reset()
@@ -384,6 +492,8 @@ export function createConsoleChat(options: ChatOptions) {
           history.splice(25)
         }
       }
+      // Done, so the final screen can offer hint keys.
+      if (job === current) job = undefined
       draw()
     } catch (e) {
       if (!current.signal.aborted) error(e)
@@ -400,7 +510,13 @@ export function createConsoleChat(options: ChatOptions) {
       select(input.startsWith('/') ? 0 : -1)
       status = ''
     }
-    draw()
+    typed()
+  }
+  // DevTools asks the page about every button in a clickable screen, which
+  // takes longer than a keystroke. Draw typed text at most every 60 ms there.
+  function typed() {
+    if (clickable !== true) return draw()
+    typing ??= setTimeout(() => draw(), 60)
   }
   function activate(control: Control) {
     const field = control.field
@@ -421,6 +537,27 @@ export function createConsoleChat(options: ChatOptions) {
     const items = palette()
     const count = items?.length ?? ui.frame.controls.length
     const control = items ? undefined : ui.frame.controls[focus]
+    const keys = hints()
+    if (keys && /^[1-9]$/.test(key)) {
+      const list = targets()
+      const wanted = pendingHint + key
+      const index = list.findIndex((_, i) => hintKey(i, list.length) === wanted)
+      if (index >= 0) {
+        pendingHint = ''
+        await list[index].run()
+      } else if (list.length > 9 && !pendingHint && Number(key) <= Math.ceil(list.length / 9)) {
+        pendingHint = key
+        draw()
+      } else {
+        pendingHint = ''
+        draw()
+      }
+      return
+    }
+    if (pendingHint) {
+      pendingHint = ''
+      if (key === 'Escape') return draw()
+    }
     if (key === 'Escape') {
       if (editing || input || focus >= 0 || browsingHistory || sourceView) {
         reset()
@@ -474,6 +611,32 @@ export function createConsoleChat(options: ChatOptions) {
       draw()
     } else if (Array.from(key).length === 1) insert(key)
   }
+  /** Ctrl+K or Cmd+K: list every action on the screen. Type to filter. */
+  function openPalette() {
+    if (!active || job || ui.frame.streaming || editing) return
+    browsingHistory = false
+    sourceView = false
+    draft('/')
+    select(0)
+    status = ''
+    draw()
+  }
+  // Chrome replays messages logged before DevTools opened without formatting
+  // them. Opening DevTools resizes a docked page or takes focus, so try the
+  // clickable screen again then.
+  // DevTools may still be attaching, so try again shortly after as well.
+  let rechecks: ReturnType<typeof setTimeout>[] = []
+  function recheck() {
+    if (!canClick || clickable !== false) return
+    rechecks.forEach(clearTimeout)
+    const attempt = () => {
+      if (clickable !== false) return
+      probe = true
+      draw(true)
+    }
+    attempt()
+    rechecks = [300, 1000, 2500, 5000, 9000].map((ms) => setTimeout(attempt, ms))
+  }
   function start() {
     active = true
     probe = true
@@ -511,16 +674,29 @@ export function createConsoleChat(options: ChatOptions) {
     const controller = new AbortController()
     keysController = controller
     const listeners = { signal: controller.signal }
+    // Clicking anywhere on the page gives it the keyboard.
+    host.addEventListener('focus', () => active || start(), listeners)
     host.addEventListener(
       'blur',
       () => {
         if (active) pause()
+        else recheck()
       },
       listeners,
     )
     host.addEventListener(
       'keydown',
       (event) => {
+        if (
+          active &&
+          !inEditor(event) &&
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          event.key.toLowerCase() === 'k'
+        ) {
+          event.preventDefault()
+          return openPalette()
+        }
         if (
           !active ||
           inEditor(event) ||
@@ -555,6 +731,8 @@ export function createConsoleChat(options: ChatOptions) {
   return Object.assign(ui, {
     destroy() {
       unwatch()
+      rechecks.forEach(clearTimeout)
+      clearTimeout(typing)
       active = false
       keysController?.abort()
       job?.abort()
@@ -566,7 +744,10 @@ export function createConsoleChat(options: ChatOptions) {
       dispose()
     },
     replay: () => draw(true),
-    resize: () => draw(),
+    resize() {
+      if (canClick && clickable === false) recheck()
+      else draw()
+    },
     mode(next: Parameters<typeof ui.mode>[0]) {
       originalMode(next)
       draw()
@@ -576,6 +757,7 @@ export function createConsoleChat(options: ChatOptions) {
     menu,
     key,
     insert,
+    openPalette,
     start,
     pause,
     stop,

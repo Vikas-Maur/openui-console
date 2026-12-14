@@ -26,6 +26,10 @@ export interface Screen {
   landscape: boolean
   /** Explain how to turn on clickable controls. */
   clickHint?: boolean
+  /** Hint keys by target: `i:2` item, `c:id` control, `o:id:1` option. */
+  hints?: Record<string, string>
+  /** The first digit of a two-digit hint. */
+  pendingHint?: string
 }
 
 // Everything, including the caret and the chart, is drawn in one coordinate
@@ -77,6 +81,12 @@ export function glyph(name: ScreenItem['glyph'], color: string) {
   }
 }
 type Row = { height: number; svg: string; focus?: number; chart?: boolean }
+// A thin ring around the keyboard focus, on top of the inverted fill.
+const ring = (x: number, y: number, w: number, h: number, r: number) =>
+  `<rect x="${x - 3.5}" y="${y - 3.5}" width="${w + 7}" height="${h + 7}" rx="${r + 3}" fill="none" stroke="${white}" stroke-width="1.5"/>`
+const badge = (x: number, y: number, key: string, on: boolean) =>
+  rect(x, y, key.length * 9 + 9, 19, on ? '#d4d4d4' : '#2c2c2c', 4) +
+  text(x + 4.5, y + 14, key, 13, on ? ink : white, 600, mono)
 /** The first of at most eight visible list items, keeping the focused one in view. */
 export const listStart = (focus: number, count: number) =>
   Math.min(Math.max(0, focus - 3), Math.max(0, count - 8))
@@ -113,10 +123,13 @@ function rows(s: Screen) {
           fg = on ? ink : white
         add(
           76,
-          rect(0, 0, inner, 66, on ? white : '#1a1a1a', 9, edge) +
+          (on ? ring(0, 0, inner, 66, 9) : '') +
+            rect(0, 0, inner, 66, on ? white : '#1a1a1a', 9, edge) +
             `<g transform="translate(18 17)">${glyph(item.glyph, fg)}</g>` +
             text(76, 39, clip(item.label, 31), 18, fg, 550) +
-            text(inner - 20, 39, String(i + 1), 15, on ? ink : muted, 400, mono, 'end'),
+            (s.hints?.['i:' + i]
+              ? badge(inner - 38, 24, s.hints['i:' + i], on)
+              : text(inner - 20, 39, String(i + 1), 15, on ? ink : muted, 400, mono, 'end')),
           i,
         )
       }
@@ -127,10 +140,14 @@ function rows(s: Screen) {
           const x = j * 241,
             on = s.focus === i + j,
             fg = on ? ink : white
+          if (on) pair += ring(x, 0, 231, 87, 10)
           pair += rect(x, 0, 231, 87, on ? white : '#1a1a1a', 10, on ? white : edge)
           pair += `<g transform="translate(${x + 15} 12)">${glyph(item.glyph, fg)}</g>`
           pair += text(x + 15, 69, clip(item.label, 21), 16, fg, 550)
-          pair += text(x + 214, 26, '0' + (i + j + 1), 12, on ? '#555' : '#898989', 500, mono, 'end')
+          const key = s.hints?.['i:' + (i + j)]
+          pair += key
+            ? badge(x + 214 - key.length * 9 - 9, 12, key, on)
+            : text(x + 214, 26, '0' + (i + j + 1), 12, on ? '#555' : '#898989', 500, mono, 'end')
         }
         add(97, pair, s.focus === i || s.focus === i + 1 ? s.focus : undefined)
       }
@@ -138,10 +155,19 @@ function rows(s: Screen) {
       const start = listStart(s.focus, s.items.length)
       for (const [i, item] of s.items.slice(start, start + 8).entries()) {
         const on = start + i === s.focus
+        const key = s.hints?.['i:' + (start + i)]
         add(
           41,
           rect(0, 0, inner, 37, on ? white : '#191919', 6) +
-            text(12, 24, clip(item.label, 31), 15, on ? ink : white, 500) +
+            (key ? badge(9, 9, key, on) : '') +
+            text(
+              key ? 22 + key.length * 9 : 12,
+              24,
+              clip(item.label, 31 - (key ? 2 : 0)),
+              15,
+              on ? ink : white,
+              500,
+            ) +
             text(inner - 12, 24, clip(item.detail ?? '', 19), 13, on ? '#555' : muted, 400, mono, 'end'),
         )
       }
@@ -208,26 +234,45 @@ function rows(s: Screen) {
         fg = on ? ink : white
       if (field) {
         const choices = field.slider ? [] : (field.choices ?? [])
+        const optionKey = (k: number) => s.hints?.['o:' + block.id + ':' + k]
         const value = choices.length
           ? choices
-              .map((c, k) => (on && k === s.choice ? '› ' : c.selected ? '✓ ' : '') + c.label)
-              .join('    ')
+              .map(
+                (c, k) =>
+                  (on && k === s.choice ? '› ' : c.selected ? '✓ ' : '') +
+                  (optionKey(k) ? optionKey(k) + ' ' : '') +
+                  c.label,
+              )
+              .join(optionKey(0) ? '   ' : '    ')
           : field.display
         const shown = on && choices.length ? choices[s.choice] : undefined
         const label =
           value.length > 34 && shown
             ? s.choice + 1 + '/' + choices.length + '   ' + (shown.selected ? '✓ ' : '') + shown.label
             : value
+        const key = s.hints?.['c:' + block.id]
         add(
           49,
-          rect(0, 4, inner, 40, bg, 7, on ? white : edge) +
-            text(12, 29, clip(block.id, 15), 13, on ? '#555' : muted, 500, mono) +
+          (on ? ring(0, 4, inner, 40, 7) : '') +
+            rect(0, 4, inner, 40, bg, 7, on ? white : edge) +
+            (key ? badge(9, 14, key, on) : '') +
+            text(
+              key ? 22 + key.length * 9 : 12,
+              29,
+              clip(block.id, key ? 13 : 15),
+              13,
+              on ? '#555' : muted,
+              500,
+              mono,
+            ) +
             text(156, 29, clip(label, 35), 14, fg, 500, mono),
           i,
         )
       } else {
         const label = (block.selected ? '✓  ' : '') + clip(block.label, 41)
-        const w = Math.min(inner, Math.max(78, label.length * 9 + 30))
+        const key = s.hints?.['c:' + block.id]
+        const extra = key ? key.length * 9 + 15 : 0
+        const w = Math.min(inner, Math.max(78, label.length * 9 + 30 + extra))
         if (!actionWidth || actionWidth + w > inner) {
           add(50, '')
           actionWidth = 0
@@ -235,8 +280,10 @@ function rows(s: Screen) {
         const row = rows.at(-1)!
         if (on) row.focus = i
         row.svg +=
+          (on ? ring(actionWidth, 6, w, 37, 8) : '') +
           rect(actionWidth, 6, w, 37, bg, 8, on ? white : block.selected ? '#999' : edge) +
-          text(actionWidth + w / 2, 30, label, 15, fg, 550, 'system-ui', 'middle')
+          (key ? badge(actionWidth + 9, 15, key, on) : '') +
+          text(actionWidth + (w + extra) / 2, 30, label, 15, fg, 550, 'system-ui', 'middle')
         actionWidth += w + 9
       }
     }
@@ -244,8 +291,10 @@ function rows(s: Screen) {
   return rows
 }
 
+const paletteKey = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '') ? '⌘K' : 'Ctrl K'
 export function keyboardHint(s: Screen) {
   if (!s.active) return 'Or type  ask`traffic`  at the Console prompt'
+  if (s.pendingHint) return `${s.pendingHint}…  type the second digit    Esc  cancel`
   if (s.sourceView) return 'PgUp / PgDn  scroll    Esc  back'
   if (s.frame.streaming) return 'Esc  stop stream'
   if (s.editing) return 'Enter  save     Esc  cancel'
@@ -253,8 +302,11 @@ export function keyboardHint(s: Screen) {
   if (field?.slider) return '← →  adjust    Enter  edit    ↑ ↓  move'
   if (field?.choices?.length) return '← →  choose    Enter  apply    ↑ ↓  move'
   if (s.input && s.focus < 0) return 'Enter  send       Esc  cancel'
-  if (s.focus >= 0) return '↑ ↓  move    Enter  select    Esc  back'
-  return '↑ ↓  navigate    /  browse    Esc  pause'
+  const keys = s.hints && Object.keys(s.hints).length
+  if (s.focus >= 0) return `Tab  move    Enter  select    ${keys ? '1–9  press    ' : ''}Esc  back`
+  return keys
+    ? `Tab  move    1–9  press    ${paletteKey}  actions    Esc  pause`
+    : `Tab  move    /  browse    ${paletteKey}  actions    Esc  pause`
 }
 
 export function screen(s: Screen) {
@@ -336,27 +388,37 @@ export function screen(s: Screen) {
     }
   }
   y = s.landscape ? Math.max(y + 8, 164) : y + 14
-  svg +=
-    rect(pad, y, inner, 59, '#1c1c1c', 10, s.active ? '#a6a6a6' : '#505050') +
-    path(`M36 ${y + 24}l6 6-6 6`, white)
-  const placeholder = s.active
-    ? s.editing
-      ? 'Enter ' + s.editing
-      : 'Ask for a UI or type / to browse'
-    : 'Click the page to enable typing'
-  const start = Math.max(0, s.cursor - 38)
-  svg += text(
-    56,
-    y + 35,
-    s.input ? s.input.slice(start, start + 39) : placeholder,
-    16,
-    s.input ? white : muted,
-    400,
-    mono,
-  )
-  if (s.active) svg += rect(55 + (s.cursor - start) * 9.63, y + 19, 1.6, 21, white)
-  svg += rect(444, y + 12, 35, 35, white, 8) + path(`M461 ${y + 38}v-17m-7 7 7-7 7 7`, ink)
-  y += 84
+  if (s.active) {
+    svg += rect(pad, y, inner, 59, '#1c1c1c', 10, '#a6a6a6') + path(`M36 ${y + 24}l6 6-6 6`, white)
+    const placeholder = s.editing ? 'Enter ' + s.editing : 'Ask for a UI or type / to browse'
+    const start = Math.max(0, s.cursor - 38)
+    svg += text(
+      56,
+      y + 35,
+      s.input ? s.input.slice(start, start + 39) : placeholder,
+      16,
+      s.input ? white : muted,
+      400,
+      mono,
+    )
+    svg += rect(55 + (s.cursor - start) * 9.63, y + 19, 1.6, 21, white)
+    svg += rect(444, y + 12, 35, 35, white, 8) + path(`M461 ${y + 38}v-17m-7 7 7-7 7 7`, ink)
+    y += 84
+  } else {
+    // No input box while keys go elsewhere. It would look typeable.
+    svg +=
+      path(`M${pad + 2} ${y + 8}l11 25 3.5-10.5 10.5-3.5z`, white, 1.8) +
+      text(
+        pad + 38,
+        y + 29,
+        s.input ? 'Click the page to keep typing' : 'Click the page to start typing',
+        18,
+        white,
+        560,
+      )
+    if (s.input) svg += text(pad + 38, y + 51, '›  ' + clip(s.input, 44), 14, muted, 400, mono)
+    y += s.input ? 82 : 60
+  }
   const hint = keyboardHint(s)
   svg += text(pad, y, hint, 14, muted, 400, mono)
   y += 21

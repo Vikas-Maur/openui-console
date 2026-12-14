@@ -4,7 +4,7 @@
 
 A browser DevTools renderer for [OpenUI Lang](https://www.openui.com/). Type a request, watch a table and chart stream into Chrome's Console, then change the filter or ask for a different chart. The page hosts the JavaScript. The entire interface, including the caret, renders in the Console.
 
-[Watch the 52-second demo](assets/openui-console.mp4) · [Walkthrough](docs/learn.md) · [Conformance](conformance/README.md)
+[Try it live](https://openui-console.vercel.app) · [Watch the demo](assets/openui-console.mp4) · [Walkthrough](docs/learn.md) · [Conformance](conformance/README.md)
 
 ![An OpenUI table, chart, selection and prompt in Chrome DevTools beside the unchanged launch page](assets/console-chat.png)
 
@@ -19,9 +19,9 @@ npm ci
 npm run dev
 ```
 
-Open the local URL in Chrome. Press **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS. The screen updates in place without flicker. There are three ways to use it.
+Open the local URL in Chrome, or use the [hosted demo](https://openui-console.vercel.app). Press **Ctrl Shift J** on Windows or Linux, or **Option Command J** on macOS. The screen updates in place without flicker. There are three ways to use it.
 
-**Click.** Press **F1** in DevTools, check **Console → Enable custom formatters**, and reload the page. The templates, filters, options, slider steps and **Templates**, **History** and **Source** become buttons you click inside the Console. Text fields have an **Edit** button. Click the page afterwards to type the value. Without the setting, the screen is a picture and the next two ways still work.
+**Click.** Press **F1** in DevTools, check **Console → Enable custom formatters**, and reload the page. The whole screen becomes clickable inside the Console: template tiles, filters, options, slider steps, **Templates**, **History** and **Source**. Text fields have an **Edit** button. Click the page afterwards to type the value. Without the setting, the screen is a picture and the next two ways still work.
 
 **Keep focus in DevTools.** Enter these expressions one at a time at Chrome's JavaScript prompt. Each prints a complete screen and preserves the log.
 
@@ -31,7 +31,7 @@ ask`16 GB or more`
 ask`make it a line chart`
 ```
 
-**Use the live keyboard.** Click the launch page inside the dotted border once. The page now receives keystrokes, while the prompt and results stay in DevTools. Switching focus away pauses keyboard input. Click the page again to resume.
+**Use the live keyboard.** Click anywhere on the launch page. The page now receives keystrokes, while the prompt and results stay in DevTools. The Console notices the focus by itself: the prompt box appears, and every button shows a number. Press the number to press the button, use **Tab** to move, or press **Ctrl K** (**Command K** on macOS) to list every action on the screen and filter it by typing. Switching focus away pauses keyboard input and shows **Click the page to start typing**.
 
 1. Type **compare laptops** and press Enter. Watch the heading, table, chart and controls arrive as the OpenUI program streams.
 2. Press Down twice and Enter. Both the chart and the table now show only models with 16 GB or more.
@@ -44,6 +44,8 @@ ask`make it a line chart`
 
 | Key or request | Result |
 | --- | --- |
+| 1–9 | Press the button, tile or option with that number. With more than nine on screen, type two digits, such as 2 then 1. Digits after other text are ordinary input. |
+| Ctrl K or Command K | List every action on the screen. Type to filter, then press Enter. |
 | Up, Down, Tab, Shift Tab | Move between templates or controls. |
 | Enter | Send a request, run a button, edit a field or save a value. |
 | Left, Right | Move the caret, choose an option or adjust a slider. Press Enter to apply an option. |
@@ -61,7 +63,18 @@ ask`make it a line chart`
 
 <img src="assets/console-catalog.png" width="49%" alt="Keyboard search for charts"> <img src="assets/console-booking.png" width="49%" alt="Form with the seat slider selected">
 
-The demo generates OpenUI locally using templates, component names and a small request parser. It uses fictional sample data and needs no model, key or extension. You can also paste a complete program starting with `root =` into the live prompt. Use sample data only. DevTools keeps command history and may retain logged values.
+The demo answers the six templates, component names and data plots locally, with fictional sample data. Anything else, such as **compare the planets by size and moons**, streams from Gemini on the hosted demo, and follow-ups such as **only the gas giants** edit that program. Offline copies and `npm run dev` have no model and keep the local answer. You can also paste a complete program starting with `root =` into the live prompt. Use sample data only. DevTools keeps command history and may retain logged values.
+
+### Deploy with a live model
+
+The repository deploys to Vercel as is. [vercel.json](vercel.json) builds the site, and [api/generate.ts](api/generate.ts) streams OpenUI Lang from Gemini. The key stays on the server.
+
+| Environment variable | Value |
+| --- | --- |
+| `GEMINI_API_KEY` | Required. A Google AI Studio key. Without it, free-form requests keep the local answer. |
+| `GEMINI_MODEL` | Optional. Defaults to `gemini-3.5-flash-lite`, which starts streaming in about a second. If another model is busy, the request falls back to the default once. |
+
+The function sends the OpenUI system prompt from the reference library, plus a short note about the Console, and returns plain text. A test regenerates and checks that prompt.
 
 ## Install the renderer
 
@@ -124,7 +137,7 @@ async function respond(text, previous, signal) {
 }
 ```
 
-The endpoint is an integration example. Escape aborts the supplied signal. The demo ships without a model server.
+Escape aborts the supplied signal. [api/generate.ts](api/generate.ts) is a complete Gemini version of this endpoint.
 
 ## Renderer track
 
@@ -137,7 +150,7 @@ The endpoint is an integration example. Escape aborts the supplied signal. The d
 ### Boundaries
 
 - Chrome accepts the renderer's SVG as a styled Console background. Other browsers may suppress it. Run `ui.mode("compact")` at the native prompt for plain text. The keyboard path uses ordinary key events and paste. For input methods that require composition, paste the finished text.
-- DevTools owns mouse events and keyboard focus. Buttons are clickable only with custom formatters enabled. Chrome runs a formatter button by opening it, so each one shows a small disclosure arrow under its edge. In picture mode, use the keyboard. The demo estimates dock orientation from the window size. Narrow panes may shrink text. Widen the Console or switch to plain text.
+- DevTools owns mouse events and keyboard focus. Buttons are clickable only with custom formatters enabled. Chrome runs a formatter button by opening it and always paints its disclosure arrow on top, so each button shows a small arrow in its left padding. In picture mode, use the keyboard. The demo estimates the dock and Console width from the window size. Narrow panes may shrink text or wrap buttons. Widen the Console or switch to plain text.
 - If you scroll up, DevTools stops following new messages. Scroll back to the bottom to see the current screen.
 - Tabs and accordions expose selected content. Modals appear inline. Markdown supports basic headings and emphasis. Remote images appear as descriptions and URLs to avoid automatic network requests. Long labels may be shortened. Inspect `ui.frame` and `ui.source` for full values.
 - Tool calls use the functions you supply. Treat generated programs as untrusted. Restrict tool permissions. Handle events such as `open_url` in your own `onAction` callback. No generated JavaScript runs.

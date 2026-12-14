@@ -22,6 +22,12 @@ try {
     assert(css, 'Missing Console screen')
     return Buffer.from(css.match(/base64,([\w+/=]+)/)[1], 'base64').toString()
   }
+  // Console messages reach Playwright asynchronously, so wait for a screen.
+  async function until(pattern) {
+    for (let i = 0; i < 40 && !pattern.test(screen()); i++)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.match(screen(), pattern)
+  }
   const key = (k) => page.keyboard.press(k)
   const send = async (text) => {
     await page.keyboard.type(text)
@@ -132,7 +138,7 @@ try {
   await ready('west')
   assert.match(screen(), /24 ms/)
   await send('US West')
-  assert.match(screen(), /Checking US West/)
+  await until(/Checking US West/)
   assert.doesNotMatch(screen(), /Within target/)
   await page.waitForFunction(() => !window.ui.frame.loading)
   assert.match(screen(), /61 ms.*Over target/)

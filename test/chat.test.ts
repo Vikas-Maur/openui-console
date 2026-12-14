@@ -146,7 +146,10 @@ it('edits text, picks options and steps sliders by clicking', async () => {
   expect(views.at(-1)!.text).toContain('Click the page, type a value for email')
   ui.start()
   for (const c of 'reader@example.org') ui.insert(c)
-  expect(views.at(-1)!.text).toContain('reader@example.org│')
+  // Typed text is drawn together, once, in clickable mode.
+  const drawn = views.length
+  await vi.waitFor(() => expect(views.at(-1)!.text).toContain('reader@example.org│'))
+  expect(views.length).toBe(drawn + 1)
   await ui.key('Enter')
   expect(values()).toEqual(['reader@example.org', 'tools', [2]])
   await click('Confirm booking')
@@ -162,8 +165,31 @@ it('switches to clickable buttons when DevTools formats a stored message later',
   format(log.mock.calls[0][2] as object)
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(log).toHaveBeenCalledTimes(3)
-  expect(views.at(-1)!.buttons.map(([name]) => name)).toContain('Laptop comparison')
+  expect(views.at(-1)!.buttons.some(([name]) => name.includes('Laptop comparison'))).toBe(true)
   ui.destroy()
+})
+
+it('tries the clickable screen again when DevTools opens without formatting stored messages', () => {
+  const { ui, log, views, enable } = devtools(false)
+  ui.menu()
+  // Without formatters, each resize tries the card again under the picture.
+  ui.resize()
+  expect(log).toHaveBeenCalledTimes(4)
+  expect(views).toHaveLength(0)
+  enable()
+  // Docking DevTools resizes the page. Chrome replays old messages unformatted.
+  ui.resize()
+  expect(views.at(-1)!.buttons.some(([name]) => name.includes('Site traffic'))).toBe(true)
+  // Opening undocked DevTools takes focus instead.
+  const again = devtools(false)
+  const host = new EventTarget() as unknown as Window
+  again.ui.attach(host)
+  again.ui.menu()
+  again.enable()
+  host.dispatchEvent(new Event('blur'))
+  expect(again.views.at(-1)!.buttons.length).toBeGreaterThan(0)
+  ui.destroy()
+  again.ui.destroy()
 })
 
 it('composes components, appends new ones, and draws data supplied by the user', async () => {
@@ -319,4 +345,69 @@ it('disposes an outstanding request before a late reply can draw', async () => {
   await task
   expect(ui.source).toBe('')
   expect(log).not.toHaveBeenCalled()
+})
+
+it('presses on-screen targets with hint keys and shows the keys only while typing is possible', async () => {
+  const { ui, svg } = setup()
+  ui.menu()
+  expect(svg()).not.toContain('1–9  press')
+  ui.start()
+  expect(svg()).toContain('1–9  press')
+  await ui.key('1')
+  expect(ui.source).toContain('$range')
+  expect(ui.state.$range).toBe('7d')
+  // The final screen offers keys as soon as the reply has drawn.
+  expect(svg()).toContain('1–9  press')
+  await ui.key('2')
+  expect(ui.state.$range).toBe('30d')
+  // A typed request still starts with a letter, and digits after it are text.
+  for (const c of 'plot a: x 1') ui.insert(c)
+  await ui.key('2')
+  expect(ui.state.$range).toBe('30d')
+})
+
+it('uses two-digit hints when a screen has more than nine targets', async () => {
+  const { ui } = setup()
+  const buttons = Array.from(
+    { length: 11 },
+    (_, i) => `b${i} = Button("B${i}", Action([@Set($n, ${i})]))`,
+  )
+  await ui.ask(
+    ['root = Stack([' + buttons.map((_, i) => 'b' + i).join(', ') + '])', '$n = 0', ...buttons].join(
+      '\n',
+    ),
+  )
+  ui.start()
+  // 11–19 are the first nine targets, 21 and 22 the rest.
+  await ui.key('2')
+  await ui.key('2')
+  expect(ui.state.$n).toBe(10)
+  await ui.key('1')
+  await ui.key('Escape')
+  await ui.key('1')
+  await ui.key('2')
+  expect(ui.state.$n).toBe(1)
+})
+
+it('lists every on-screen action in the Ctrl+K palette', async () => {
+  const { ui, svg } = setup()
+  await ui.ask(templates.Booking.prompt)
+  ui.start()
+  ui.openPalette()
+  expect(svg()).toContain('Confirm booking')
+  expect(svg()).toContain('Tool calls')
+  for (const c of 'tool') ui.insert(c)
+  await ui.key('Enter')
+  await vi.waitFor(() => expect(ui.frame.controls[1].field?.value).toBe('tools'))
+})
+
+it('takes the keyboard when the page gains focus', () => {
+  const { ui } = setup()
+  const host = new EventTarget() as unknown as Window
+  ui.attach(host)
+  expect(ui.isActive()).toBe(false)
+  host.dispatchEvent(new Event('focus'))
+  expect(ui.isActive()).toBe(true)
+  host.dispatchEvent(new Event('blur'))
+  expect(ui.isActive()).toBe(false)
 })

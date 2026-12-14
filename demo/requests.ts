@@ -59,6 +59,8 @@ export interface Reply {
   message: string
   source?: string
   patch?: string
+  /** Nothing local fits. A live model may answer instead. */
+  unmatched?: boolean
 }
 
 function combine(sources: string[]) {
@@ -163,5 +165,6 @@ export function replyFor(text: string, previous = ''): Reply {
   return {
     message:
       'I couldn’t match that to a local template or component. Type / to browse, or try “compare laptops”.',
+    unmatched: true,
   }
 }
