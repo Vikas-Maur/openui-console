@@ -424,3 +424,9 @@ kbd {
 .shot .clickable {
   padding-left: 14px;
 }
+/* A narrow screen shows only the step to take next. */
+@media (max-width: 480px) {
+  .steps li:not(.next) {
+    display: none;
+  }
+}
