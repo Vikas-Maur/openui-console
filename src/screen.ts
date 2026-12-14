@@ -546,7 +546,13 @@ export function printScreen(
   consoleHeight?: number,
 ) {
   const ratio = +(picture.height / picture.width).toFixed(4)
-  const width = `min(${Math.round(maxWidth)}px, 98%, calc((100vh - 100px) / ${ratio}))`
+  // Never taller than the Console, so the spacer above it never runs out and
+  // the two always add up to the same whole height. A picture taller than the
+  // Console made each new frame land a pixel higher or lower than the last.
+  const tallest = consoleHeight
+    ? `${Math.floor((consoleHeight - 40) / ratio)}px`
+    : `calc((50vh - 40px) / ${ratio})`
+  const width = `min(${Math.round(maxWidth)}px, 98%, ${tallest})`
   out.log(
     '%c ',
     `${spacerAbove(`${width} * ${ratio}`, consoleHeight)};padding-right:calc(${width} / 2);padding-bottom:calc(${width} * ${ratio});padding-left:calc(${width} / 2);line-height:0;font-size:0;background:url("${svgDataUrl(picture.svg)}") center bottom / contain no-repeat`,

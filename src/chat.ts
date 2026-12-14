@@ -474,11 +474,15 @@ export function createConsoleChat(options: ChatOptions) {
   // current program and ignore controls that no longer exist.
   const busy = () => !!job || ui.frame.streaming
   const current = (control: Control) => ui.frame.controls.find((c) => c.id === control.id)
+  /** Whether the person has clicked something in the clickable card yet. */
+  let clicked = false
   const actions: CardActions = {
     item(item, index) {
+      clicked = true
       if (!busy()) void choose(item, index).catch(error)
     },
     control(control, value) {
+      clicked = true
       if (busy()) return
       const live = current(control)
       if (!live) return error('That control changed. Use the newest screen.')
@@ -488,6 +492,7 @@ export function createConsoleChat(options: ChatOptions) {
       void apply(live, value)
     },
     edit(control) {
+      clicked = true
       if (busy()) return
       const live = current(control)
       if (!live) return error('That control changed. Use the newest screen.')
@@ -499,6 +504,7 @@ export function createConsoleChat(options: ChatOptions) {
       draw()
     },
     command(name) {
+      clicked = true
       if (name === 'stop') return stop()
       if (busy()) return
       if (name === 'previous' || name === 'next') {
@@ -1044,6 +1050,8 @@ export function createConsoleChat(options: ChatOptions) {
     canGoBack: () => backStack.length > 0,
     /** True once DevTools drew the last screen as a clickable card, false if it did not. */
     isClickable: () => clickable,
+    /** True once the person has clicked a button in the clickable card. */
+    hasClicked: () => clicked,
     /** The field waiting for a typed value, if any. */
     editingField: () => editing?.id,
   })

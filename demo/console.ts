@@ -194,11 +194,45 @@ function consoleState(): 'closed' | 'other' | 'open' {
   if (formatters && clickable === false) return side ? 'other' : 'closed'
   return side || shortcut || typedInConsole ? 'open' : 'closed'
 }
+// Getting started ticks itself: DevTools open, custom formatters on (DevTools
+// drew a clickable card), then a click in that card. The last two are kept,
+// because DevTools remembers the setting across reloads.
+const steps = document.querySelector<HTMLElement>('.steps')!
+const remember = (name: string) => {
+  try {
+    localStorage.setItem('openui-console:' + name, '1')
+  } catch {}
+}
+const remembered = (name: string) => {
+  try {
+    return localStorage.getItem('openui-console:' + name) === '1'
+  } catch {
+    return false
+  }
+}
+function showSteps(state: string) {
+  if (ui.isClickable() === true) remember('formatters')
+  if (ui.hasClicked()) remember('clicked')
+  const done: Record<string, boolean> = {
+    open: state !== 'closed',
+    format: ui.isClickable() === true || remembered('formatters'),
+    click: ui.hasClicked() || remembered('clicked'),
+  }
+  const next = ['open', 'format', 'click'].find((step) => !done[step])
+  // Once all three are done there is nothing left to teach.
+  steps.hidden = !next || (done.format && done.click)
+  for (const item of steps.querySelectorAll<HTMLElement>('li')) {
+    const step = item.dataset.step!
+    item.classList.toggle('done', done[step])
+    item.classList.toggle('next', step === next)
+  }
+  return next ?? 'done'
+}
 function showState() {
   const state = consoleState()
   const active = ui.isActive()
   const field = ui.editingField()
-  const key = state + active + field
+  const key = state + active + field + showSteps(state)
   if (key === shown) return
   shown = key
   document.body.dataset.console = state === 'open' ? (active ? 'typing' : 'open') : state

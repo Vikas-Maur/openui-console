@@ -596,3 +596,19 @@ it('goes back to the previous answer as the person left it', async () => {
   await ui.ask('/back')
   expect(views.at(-1)!.text).toContain('Nothing to go back to yet.')
 })
+
+it('keeps the picture within the Console so frames stack to one whole height', () => {
+  const log = vi.fn()
+  const ui = createConsoleChat({
+    console: { log, table: vi.fn(), warn: vi.fn(), groupCollapsed: vi.fn(), groupEnd: vi.fn() },
+    clickable: false,
+    respond: replyFor,
+    templates: [],
+    viewport: () => ({ landscape: true, maxWidth: 1800, width: 1800, height: 340 }),
+  })
+  ui.menu()
+  const style = String(log.mock.lastCall![1])
+  // The width is capped so the picture is at most 300px tall.
+  expect(style).toMatch(/min\(1800px, 98%, \d+px\)/)
+  expect(style).toMatch(/^padding-top:max\(0px, calc\(300px - min\(/)
+})
