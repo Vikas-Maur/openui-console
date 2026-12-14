@@ -353,6 +353,11 @@ function sliderField(props: Props, b: Base): Field {
           .filter(Boolean)
           .map(Number)
       else return
+      // Typed text says what was wrong. The − / + steps send numbers and stop at the ends.
+      const range = `Enter a number from ${min} to ${max}`
+      if (typeof value === 'string' && (!given.length || given.some((n) => !Number.isFinite(n))))
+        throw new Error(range)
+      if (typeof value === 'string' && given.some((n) => n < min || n > max)) throw new Error(range)
       if (!given.length || given.some((n) => !Number.isFinite(n))) return
       let next = given.map(snap)
       if (thumbs > 1 && next.length === 1) {

@@ -144,7 +144,8 @@ const ui = createConsoleChat({
       const answer = await generate(text, followUp && !data ? previous : '', signal)
       if (answer) return answer
     }
-    if (data) return { message: liveOffline }
+    // A pasted program draws as written, even if it mentions live data.
+    if (data && !/^root\s*=/.test(request)) return { message: liveOffline }
     if (reply.patch || !reply.source) return reply
     return { source: chunks(reply.source, signal) }
   },

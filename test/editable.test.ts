@@ -17,12 +17,12 @@ it('names each editable cell by its column header and row, with its value', () =
   const ui = createConsoleUI({ frameOnly: true })
   ui.render(source)
   expect(fields(ui)).toEqual([
-    ['Item · a', 'Bolts'],
-    ['Quantity · a', '5'],
-    ['Status · a', 'To do'],
-    ['Item · b', 'Nuts'],
-    ['Quantity · b', '12'],
-    ['Status · b', 'Done'],
+    ['Item · row 1', 'Bolts'],
+    ['Quantity · Bolts', '5'],
+    ['Status · Bolts', 'To do'],
+    ['Item · row 2', 'Nuts'],
+    ['Quantity · Nuts', '12'],
+    ['Status · Nuts', 'Done'],
   ])
   // Ids stay short keys to type, such as items.a.qty = 7. Only the labels are shown.
   expect(ui.frame.controls.filter((c) => c.field).map((c) => c.id)).toContain('items.a.qty')
@@ -46,13 +46,13 @@ it('edits, validates and saves editable cells', async () => {
   const ui = createConsoleUI({ frameOnly: true, onAction })
   ui.render(source)
   ui.fill('items.a.qty', '7')
-  expect(fields(ui)).toContainEqual(['Quantity · a', '7'])
+  expect(fields(ui)).toContainEqual(['Quantity · Bolts', '7'])
   expect(() => ui.fill('items.b.qty', 'many')).toThrow('Enter a number')
   // A select takes either the label or the stored value.
   ui.fill('items.a.status', 'Done')
-  expect(fields(ui)).toContainEqual(['Status · a', 'Done'])
+  expect(fields(ui)).toContainEqual(['Status · Bolts', 'Done'])
   ui.fill('items.b.status', 'todo')
-  expect(fields(ui)).toContainEqual(['Status · b', 'To do'])
+  expect(fields(ui)).toContainEqual(['Status · Nuts', 'To do'])
   expect(() => ui.fill('items.b.status', 'Lost')).toThrow('Choose a listed value')
   await ui.click('items.save')
   const saved = onAction.mock.calls.at(-1)![0].formState.items.items.value
@@ -61,5 +61,5 @@ it('edits, validates and saves editable cells', async () => {
     { id: 'b', values: ['Nuts', 12, 'todo'] },
   ])
   // Saved values stay after the draft is cleared.
-  expect(fields(ui)).toContainEqual(['Quantity · a', '7'])
+  expect(fields(ui)).toContainEqual(['Quantity · Bolts', '7'])
 })

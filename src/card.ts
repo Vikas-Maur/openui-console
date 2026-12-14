@@ -413,7 +413,8 @@ export function card(s: CardScreen, on: CardActions): { view: object } & Paging 
     r[1] = { style: (r[1].style as string) + one }
     toBottom(r, 50)
   }
-  toBottom(composer(s), 74)
+  // The box is as wide as the conversation column, or the whole card when narrow.
+  toBottom(composer(s, wide ? sideWidth : width - 42), 74)
   toBottom(
     [
       'div',
@@ -702,6 +703,8 @@ function blocks(
     kind: string
     /** A heading stays with what follows it. */
     bind?: boolean
+    /** The width it needs to read well, such as a table's natural width. */
+    needs?: number
     controls: number[]
     height: (w: number) => number
     make: (w: number, column?: boolean) => JsonML
@@ -727,7 +730,11 @@ function blocks(
     if (actions.length) {
       const items = actions,
         words = labels
-      put('control', (w) => 50 * chipLines(words, w, !!s.hints), row(...items), { controls: ids })
+      // An open accordion item (▾) stays with the content under it.
+      put('control', (w) => 50 * chipLines(words, w, !!s.hints), row(...items), {
+        controls: ids,
+        bind: words.some((w) => w.startsWith('▾')),
+      })
     }
     actions = []
     labels = []
@@ -931,24 +938,20 @@ function blocks(
         } else pieces.push(text)
         pieces.forEach((code, i) => {
           const label = i ? undefined : language
-          put(
-            'text',
-            (w) => 40 + (label ? 20 : 0) + 20 * lines(code, w),
-            [
-              'div',
-              { style: `${framed};font:14px ${mono};line-height:20px;white-space:pre-wrap` },
-              ...(label
-                ? [
-                    [
-                      'div',
-                      { style: `color:${muted};font:12px ${mono};line-height:16px;padding-bottom:4px` },
-                      label,
-                    ] as JsonML,
-                  ]
-                : []),
-              code,
-            ],
-          )
+          put('text', (w) => 40 + (label ? 20 : 0) + 20 * lines(code, w), [
+            'div',
+            { style: `${framed};font:14px ${mono};line-height:20px;white-space:pre-wrap` },
+            ...(label
+              ? [
+                  [
+                    'div',
+                    { style: `color:${muted};font:12px ${mono};line-height:16px;padding-bottom:4px` },
+                    label,
+                  ] as JsonML,
+                ]
+              : []),
+            code,
+          ])
         })
       } else {
         const prefix = marks[block.tone] ?? ''
@@ -1054,9 +1057,10 @@ function blocks(
         // Each chart has its own proportions (a `height` prop, a radar).
         const size = chartSize(block.svg)
         const ratio = size.height / size.width
-        // With a known visible height, the whole chart, its margins and a
-        // heading above it fit, so its bottom (x labels) is never cut off.
-        const fit = Number.isFinite(room) ? Math.max(110, room - 60) : wide ? 256 : 360
+        // With a known visible height, the whole chart, its margins, a heading
+        // and subtitle above it and the Previous / Next row fit on one page,
+        // so its bottom (x labels) is never cut off and its heading stays with it.
+        const fit = Number.isFinite(room) ? Math.max(110, room - 146) : wide ? 256 : 360
         const tall = (w: number) => Math.round(Math.max(110, Math.min(w * ratio, fit)))
         put(
           'chart',
@@ -1108,11 +1112,15 @@ function blocks(
       ]
       const line = (w: number) => (natural > w ? 30 + 24 * Math.ceil(natural / w) : 34)
       // In a short dock, a table taller than a column goes in pieces, each
-      // with its header, so its rows flow into columns and pages.
-      const row = line(Math.floor((width - 30) / 2))
+      // with its header, so its rows flow into columns and pages. A table
+      // wider than half the answer is drawn full width (the answer stacks),
+      // so its rows are measured at that width. Each page keeps room for its
+      // header row, margins and the Previous / Next row.
+      const half = Math.floor((width - 30) / 2)
+      const row = line(natural > half ? width : half)
       const per =
         wide && row * (rows.length + 1) + 16 > room
-          ? Math.max(3, Math.floor((room - 66) / row) - 1)
+          ? Math.max(3, Math.floor((room - 50 - 16) / row) - 1)
           : rows.length
       for (let start = 0; start < rows.length; start += per) {
         const piece = rows.slice(start, start + per)
@@ -1128,6 +1136,7 @@ function blocks(
               ...piece.map((r): JsonML => ['tr', {}, ...columns.map((c) => cell(r[c], false, wrap))]),
             ]
           },
+          { needs: natural },
         )
       }
     } else if (block.kind === 'control') {
@@ -1202,18 +1211,24 @@ function blocks(
     for (const p of parts) add(p.make(width))
     return { page: 0, pages: 1, height: total }
   }
+  // A table wider than half the answer reads badly beside anything, and it
+  // cannot shrink in DevTools. Then the answer is one full-width column, the
+  // table below what comes before it, and pages hold one column each.
+  const stacked = parts.some((p) => (p.needs ?? 0) > half)
+  const across = stacked ? width : half
+  const perPage = stacked ? 1 : 2
   // Fill a column to the visible height, then the next, in the order written.
-  // Two make a page. A heading never ends a column: it moves to the next.
+  // A heading never ends a column: it moves to the next.
   const flow = (limit: number) => {
     const columns: Part[][] = [[]]
     let used = 0
     for (const part of parts) {
-      const h = part.height(half)
+      const h = part.height(across)
       const column = columns.at(-1)!
       if (used && used + h > limit) {
         const moved: Part[] = []
         while (column.length > 1 && column.at(-1)!.bind) moved.unshift(column.pop()!)
-        used = moved.reduce((sum, p) => sum + p.height(half), 0)
+        used = moved.reduce((sum, p) => sum + p.height(across), 0)
         // Unless the heading and what follows would not fit together either.
         if (used + h > limit) {
           column.push(...moved)
@@ -1227,23 +1242,26 @@ function blocks(
     return columns
   }
   let columns = flow(room)
-  if (columns.length > 2) columns = flow(room - 50)
-  const pages = Math.ceil(columns.length / 2)
+  if (columns.length > perPage) columns = flow(room - 50)
+  const pages = Math.ceil(columns.length / perPage)
   const on_ = (c: Part[]) => c.some((p) => p.controls.includes(s.focus))
   const focused = s.focus >= 0 ? columns.findIndex(on_) : -1
   const page = s.frame.streaming
     ? pages - 1
     : focused >= 0
-      ? Math.floor(focused / 2)
+      ? Math.floor(focused / perPage)
       : Math.max(0, Math.min(s.page, pages - 1))
-  const shown = columns.slice(page * 2, page * 2 + 2)
-  const make = (c: Part[] = []) => c.map((p) => p.make(half, true))
-  add([
-    'div',
-    { style: `white-space:nowrap;margin-right:calc(100% - ${half}px)` },
-    inline(strut(half), ...make(shown[0])),
-    inline(['div', { style: 'margin-left:30px' }, strut(half), ...make(shown[1])]),
-  ])
+  const shown = columns.slice(page * perPage, page * perPage + perPage)
+  if (stacked) for (const p of shown[0] ?? []) add(p.make(width))
+  else {
+    const make = (c: Part[] = []) => c.map((p) => p.make(half, true))
+    add([
+      'div',
+      { style: `white-space:nowrap;margin-right:calc(100% - ${half}px)` },
+      inline(strut(half), ...make(shown[0])),
+      inline(['div', { style: 'margin-left:30px' }, strut(half), ...make(shown[1])]),
+    ])
+  }
   if (pages > 1) {
     const nav: (string | JsonML)[] = []
     if (page > 0)
@@ -1257,7 +1275,7 @@ function blocks(
     ])
     add(row(...nav))
   }
-  const tallest = Math.max(0, ...shown.map((c) => c.reduce((sum, p) => sum + p.height(half), 0)))
+  const tallest = Math.max(0, ...shown.map((c) => c.reduce((sum, p) => sum + p.height(across), 0)))
   return { page, pages, height: tallest + (pages > 1 ? 50 : 0) }
 }
 
@@ -1347,13 +1365,21 @@ function field(s: CardScreen, control: Control, focused: boolean, on: CardAction
 // A text caret that takes no room. A │ character sits mid-cell and looks like a space.
 const caret: JsonML = ['span', { style: `border-left:2px solid ${white};margin-right:-2px` }, '']
 
-function composer(s: CardScreen): JsonML {
+function composer(s: CardScreen, boxWidth = 440): JsonML {
   // Without the keyboard the box stays, dimmed and without a caret. The page
   // itself says whether typing reaches it.
   const live = s.active
-  const placeholder = s.editing ? 'Enter ' + s.editing : 'Ask for a UI or type / to browse'
+  // Characters that fit between the › and the send button, at 16px monospace.
+  const room = Math.max(8, Math.floor((boxWidth - 30 - 52) / 9.7) - 3)
+  const placeholder = s.editing
+    ? clip('Enter ' + s.editing, room)
+    : room >= 32
+      ? 'Ask for a UI or type / to browse'
+      : room >= 18
+        ? 'Ask, or / to browse'
+        : 'Ask…'
   // The box never grows. Like the picture, it shows the part around the cursor.
-  const fit = 33
+  const fit = Math.min(33, room)
   const start = Math.max(0, s.cursor - fit)
   const shown = s.input.slice(start, start + fit)
   const at = s.cursor - start

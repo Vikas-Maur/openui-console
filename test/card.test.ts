@@ -201,7 +201,10 @@ it('splits a table taller than the Console into pages, each with its header', ()
   expect(last.text(last.answer)).toContain('Population')
   expect(first.text(first.answer)).not.toContain('Country 29')
   // A table that fits stays whole.
-  const short = { ...frame, blocks: [frame.blocks[0], { kind: 'table', rows: rows.slice(0, 3) }] as Block[] }
+  const short = {
+    ...frame,
+    blocks: [frame.blocks[0], { kind: 'table', rows: rows.slice(0, 3) }] as Block[],
+  }
   expect(JSON.stringify(draw({ frame: short, height: 346 }).answer).match(/"table"/g)).toHaveLength(1)
 })
 
@@ -390,9 +393,10 @@ it('sizes a chart by its own proportions and keeps it, its margins and a heading
     JSON.stringify(d.answer).match(/padding-top:max\(110px, min\(([^;]*)\)\);background:url/)![1]
   const tallSvg = chart('BarChart', { labels: months, series, height: 400 })!.svg
   const plainSvg = chart('BarChart', { labels: months, series })!.svg
-  // 480×300 in a 635px column is 397px tall: more than a 386px Console has room for.
+  // 480×300 in a 635px column is 397px tall: more than a 386px Console has room
+  // for, beside a heading, a subtitle and the Previous / Next row.
   const known = draw({ frame: frame(tallSvg), height: 386 })
-  expect(style(known)).toBe('397px, 256px, calc(100vh - 190px)')
+  expect(style(known)).toBe('397px, 170px, calc(100vh - 190px)')
   expect(known.pages).toBe(1)
   expect(style(draw({ frame: frame(tallSvg) }))).toBe('397px, calc(100vh - 190px)')
   expect(style(draw({ frame: frame(plainSvg) }))).toBe('251px, calc(100vh - 190px)')

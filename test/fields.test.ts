@@ -165,7 +165,8 @@ describe('field()', () => {
     vol = get('vol')
     expect(vol.value).toEqual([10])
     expect(vol.validate()).toBe('Must be no more than 8')
-    vol.set('abc')
+    // Typed text that is not a number, or is out of range, says so and changes nothing.
+    expect(() => vol.set('abc')).toThrow('Enter a number from 0 to 10')
     expect(get('vol').value).toEqual([10])
     const price = get('price')
     price.set('30, 60')
@@ -478,4 +479,15 @@ describe('forms in the layout', () => {
     const { ui } = render('root = Stack([Select("plan", [SelectItem("a", "Alpha")], "Pick one")])')
     expect(ui.frame.blocks[0]).toMatchObject({ hint: '‹Pick one›', caption: 'plan' })
   })
+})
+
+it('says why a typed slider value is refused, while steps stop at the ends', () => {
+  const ui = createConsoleUI({ frameOnly: true })
+  ui.render(
+    'root = Form("f", Buttons([Button("Go")]), [FormControl("Seats", Slider("seats", "discrete", 1, 5, 1, [2]))])',
+  )
+  expect(() => ui.fill('seats', 'abc')).toThrow('Enter a number from 1 to 5')
+  expect(() => ui.fill('seats', '99')).toThrow('Enter a number from 1 to 5')
+  ui.fill('seats', '4')
+  expect(ui.frame.controls[0].field?.value).toEqual([4])
 })
