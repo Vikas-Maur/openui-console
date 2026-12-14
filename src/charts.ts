@@ -58,7 +58,10 @@ const W = CHART_WIDTH
 /** Drawing height. Most charts use CHART_HEIGHT; `chart()` sets it per call and restores it. */
 let H = CHART_HEIGHT
 const PAD = 14
-const CW = 6.1 // approx monospace glyph advance at font-size 10
+// The card shrinks a chart to about two thirds in a docked Console, so text
+// is drawn at 12 to stay legible there.
+const FONT_SIZE = 12
+const CW = 7.3 // approx monospace glyph advance at FONT_SIZE
 const MAX_SVG = 64 * 1024
 const MAX_SCAN = 5000 // never iterate further into an input array
 const MAX_ABS = 1e15
@@ -452,7 +455,7 @@ interface TextOpts {
 function t(x: number, y: number, s: string, o: TextOpts = {}): string {
   if (!s) return ''
   const a = o.anchor && o.anchor !== 'start' ? ` text-anchor="${o.anchor}"` : ''
-  const sz = o.size && o.size !== 10 ? ` font-size="${o.size}"` : ''
+  const sz = o.size && o.size !== FONT_SIZE ? ` font-size="${o.size}"` : ''
   const w = o.weight ? ` font-weight="${o.weight}"` : ''
   const r = o.rotate ? ` transform="rotate(${o.rotate} ${f(x)} ${f(y)})"` : ''
   return `<text x="${f(x)}" y="${f(y)}"${a} fill="${o.fill ?? C.muted}"${sz}${w}${r}>${esc(s)}</text>`
@@ -514,15 +517,15 @@ function shell(
   defs = '',
   mark: Mark = 'box',
 ): string {
-  const titleEnd = PAD + len(title) * 6.6
-  const sub = subtitle ? t(titleEnd + 8, 18, truncate(subtitle, 34), { fill: C.faint }) : ''
+  const titleEnd = PAD + len(title) * 7.9
+  const sub = subtitle ? t(titleEnd + 8, 20, truncate(subtitle, 34), { fill: C.faint }) : ''
   const subEnd = subtitle ? titleEnd + 8 + Math.min(len(subtitle), 34) * CW : titleEnd
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" ` +
-    `font-family="${FONT}" font-size="10">` +
+    `font-family="${FONT}" font-size="${FONT_SIZE}">` +
     (defs ? `<defs>${defs}</defs>` : '') +
     `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="10" fill="${C.bg}" stroke="${C.border}"/>` +
-    t(PAD, 18, title, { fill: C.text, size: 11, weight: 600 }) +
+    t(PAD, 20, title, { fill: C.text, size: 13, weight: 600 }) +
     sub +
     legend(legendItems, subEnd + 14, mark) +
     body +
@@ -560,10 +563,10 @@ function legend(names: string[], minX: number, mark: Mark = 'box'): string {
   let out = ''
   for (let i = 0; i < k; i++) {
     const it = items[i]!
-    out += swatch(mark, i, x, 14.5) + t(x + sw + 5, 18, it.name, { fill: C.muted })
+    out += swatch(mark, i, x, 16) + t(x + sw + 5, 20, it.name, { fill: C.muted })
     x += widthOf(it.name)
   }
-  if (plus) out += t(W - PAD, 18, plus, { fill: C.faint, anchor: 'end' })
+  if (plus) out += t(W - PAD, 20, plus, { fill: C.faint, anchor: 'end' })
   return out
 }
 
@@ -614,20 +617,20 @@ function axisTitles(p: Rec, fr: Frame): string {
   const yl = text(p.yLabel, 24)
   const xl = text(p.xLabel, 40)
   return (
-    (yl ? t(PAD + 3, (fr.y0 + fr.y1) / 2, yl, { anchor: 'middle', rotate: -90, fill: C.faint }) : '') +
+    (yl ? t(PAD + 4, (fr.y0 + fr.y1) / 2, yl, { anchor: 'middle', rotate: -90, fill: C.faint }) : '') +
     (xl ? t((fr.x0 + fr.x1) / 2, H - 8, xl, { anchor: 'middle', fill: C.faint }) : '')
   )
 }
 
 /** Baseline of x tick labels under the plot, clear of the lowest y tick label beside it. */
-const X_LABEL_DY = 15
+const X_LABEL_DY = 17
 
 function yAxis(s: Scale, fr: Frame, Y: (v: number) => number): string {
   let out = ''
   for (const v of s.ticks) {
     const y = Y(v)
     out += line(fr.x0, y, fr.x1, y, v === 0 ? C.axis : C.grid)
-    out += t(fr.x0 - 6, y + 3, fmt(v), { anchor: 'end', fill: C.faint })
+    out += t(fr.x0 - 6, y + 4, fmt(v), { anchor: 'end', fill: C.faint })
   }
   return out
 }
@@ -667,10 +670,10 @@ function xCategoryLabels(labels: string[], xs: number[], fr: Frame): string {
 function cartesianFrame(tickLabels: string[], p: Rec): Frame {
   const tickW = Math.max(1, ...tickLabels.map(len)) * CW + 8
   return {
-    x0: PAD + (text(p.yLabel) ? 12 : 0) + tickW,
+    x0: PAD + (text(p.yLabel) ? 14 : 0) + tickW,
     x1: W - PAD - 2,
-    y0: 34,
-    y1: H - (text(p.xLabel) ? 37 : 24),
+    y0: 37,
+    y1: H - (text(p.xLabel) ? 42 : 27),
   }
 }
 
@@ -892,11 +895,11 @@ function renderCartesian(
         const h = Math.max(Math.abs(ya - yb), v !== 0 ? 0.8 : 0)
         body += rect(x, top, bw - gap, h, barFill(si), Math.min(2, bw / 4))
         if (showVals) {
-          const ly = v >= 0 ? top - 5 : top + h + 10
+          const ly = v >= 0 ? top - 6 : top + h + 12
           body += t(cx, clamp(ly, fr.y0 - 2, fr.y1 + 1), fmt(v), {
             anchor: 'middle',
             fill: C.text,
-            size: band >= 55 ? 11 : 9,
+            size: band >= 55 ? 13 : 11,
             weight: 600,
           })
         }
@@ -953,10 +956,10 @@ function renderCartesian(
         if (S === 1) {
           const lv = [...s.values].reverse().find((v) => v !== null) ?? 0
           marks.push(
-            t(last[0] - 6, clamp(last[1] - 7, fr.y0 + 2, fr.y1 - 2), fmt(lv), {
+            t(last[0] - 6, clamp(last[1] - 8, fr.y0 + 2, fr.y1 - 2), fmt(lv), {
               anchor: 'end',
               fill: C.text,
-              size: 9,
+              size: 11,
               weight: 600,
             }),
           )
@@ -1014,10 +1017,10 @@ function renderHBar(title: string, p: Rec, cd: CatData, variant: string): ChartR
   const lw = Math.max(...labels.map(len)) * CW + 10
   const single = S === 1
   const fr: Frame = {
-    x0: PAD + (text(p.yLabel) ? 12 : 0) + lw,
-    x1: W - PAD - (single ? 30 : 8),
-    y0: 32,
-    y1: H - (text(p.xLabel) ? 37 : 24),
+    x0: PAD + (text(p.yLabel) ? 14 : 0) + lw,
+    x1: W - PAD - (single ? 36 : 8),
+    y0: 35,
+    y1: H - (text(p.xLabel) ? 42 : 27),
   }
   const X = (v: number): number => fr.x0 + ((v - sc.lo) / (sc.hi - sc.lo)) * (fr.x1 - fr.x0)
   let body = xAxisNumeric(sc, fr, X)
@@ -1026,7 +1029,7 @@ function renderHBar(title: string, p: Rec, cd: CatData, variant: string): ChartR
   const bh = stacked ? thick : thick / S
   for (let i = 0; i < rows; i++) {
     const cy = fr.y0 + rowH * (i + 0.5)
-    body += t(fr.x0 - 6, cy + 3, labels[i]!, { anchor: 'end', fill: C.muted })
+    body += t(fr.x0 - 6, cy + 4, labels[i]!, { anchor: 'end', fill: C.muted })
     let pos = 0
     let neg = 0
     cd.series.forEach((s, si) => {
@@ -1051,10 +1054,10 @@ function renderHBar(title: string, p: Rec, cd: CatData, variant: string): ChartR
         Math.min(2, bh / 4),
       )
       if (single) {
-        body += t(v >= 0 ? xb + 4 : xb - 4, cy + 3, fmt(v), {
+        body += t(v >= 0 ? xb + 4 : xb - 4, cy + 4, fmt(v), {
           anchor: v >= 0 ? 'start' : 'end',
           fill: C.text,
-          size: 8,
+          size: 10,
         })
       }
     })
@@ -1106,14 +1109,14 @@ function renderRadar(title: string, p: Rec, cd: CatData): ChartRender {
         ? `<polygon points="${poly(cd.labels.map(() => rr))}" fill="none" stroke="${tick === 0 ? C.axis : C.grid}"/>`
         : circle(cx, cy, rr, 'none', ` stroke="${C.grid}"`)
     // Ring values sit left of the first spoke, clear of the points on it.
-    ticks += t(cx - 7, cy - rr + 3, fmt(tick), { anchor: 'end', fill: C.faint, size: 8 })
+    ticks += t(cx - 7, cy - rr + 4, fmt(tick), { anchor: 'end', fill: C.faint, size: 10 })
   }
   for (let i = 0; i < n; i++) {
     const [x, y] = at(i, R)
     body += line(cx, cy, x, y, C.grid)
     const [lx, ly] = at(i, R + 10)
     const cos = Math.cos(ang(i))
-    body += t(lx, ly + 3 + Math.sin(ang(i)) * 2, truncate(cd.labels[i]!, 14), {
+    body += t(lx, ly + 4 + Math.sin(ang(i)) * 3, truncate(cd.labels[i]!, 14), {
       anchor: cos > 0.3 ? 'start' : cos < -0.3 ? 'end' : 'middle',
       fill: C.muted,
     })
@@ -1170,14 +1173,14 @@ function entryLegend(
   /** Show each value's share of `total`. Without it, only the values. */
   share = true,
 ): string {
-  const rowH = Math.min(17, (H - y0 - 10) / Math.max(items.length, 1))
-  const labelChars = Math.floor((w - 16 - (share ? 96 : 50)) / CW)
+  const rowH = Math.min(19, (H - y0 - 10) / Math.max(items.length, 1))
+  const labelChars = Math.floor((w - 17 - (share ? 110 : 58)) / CW)
   let out = ''
   items.forEach((e, i) => {
     const y = y0 + i * rowH
-    out += rect(x, y - 8, 10, 10, color(i + colorOffset), 2)
-    out += t(x + 16, y, truncate(e.label, labelChars), { fill: C.text })
-    out += t(x + w - (share ? 46 : 0), y, fmt(e.value), { anchor: 'end', fill: C.text, weight: 600 })
+    out += rect(x, y - 9, 11, 11, color(i + colorOffset), 2)
+    out += t(x + 17, y, truncate(e.label, labelChars), { fill: C.text })
+    out += t(x + w - (share ? 54 : 0), y, fmt(e.value), { anchor: 'end', fill: C.text, weight: 600 })
     if (share)
       out += t(x + w, y, pct(total > 0 ? e.value / total : NaN), { anchor: 'end', fill: C.faint })
   })
@@ -1229,8 +1232,8 @@ function renderPie(title: string, p: Rec, entries: Entry[]): ChartRender {
   }
   if (donut) {
     const ty = semi ? cy - 14 : cy + 2
-    body += t(cx, ty, fmt(total), { anchor: 'middle', fill: C.text, size: 14, weight: 700 })
-    body += t(cx, ty + 13, 'total', { anchor: 'middle', fill: C.faint })
+    body += t(cx, ty, fmt(total), { anchor: 'middle', fill: C.text, size: 16, weight: 700 })
+    body += t(cx, ty + 15, 'total', { anchor: 'middle', fill: C.faint })
   }
   body += entryLegend(items, total, 232, 48, W - PAD - 232)
   const variant = [donut ? 'donut' : '', semi ? 'semi' : ''].filter(Boolean).join(', ')
@@ -1285,7 +1288,7 @@ function renderSingleStacked(title: string, entries: Entry[]): ChartRender {
   const half = Math.ceil(items.length / 2)
   // Only as tall as the bar and its two-column legend.
   const legendY = 84
-  H = legendY + 10 + 17 * half
+  H = legendY + 10 + 19 * half
   let segs = ''
   let x = x0
   items.forEach((e, i) => {
@@ -1293,7 +1296,7 @@ function renderSingleStacked(title: string, entries: Entry[]): ChartRender {
     segs += rect(x, y, Math.max(0, w - (i < items.length - 1 ? 2 : 0)), h, color(i))
     const label = pct(e.value / total)
     if (w > len(label) * CW + 8)
-      segs += t(x + w / 2 - 1, y + 15.5, label, { anchor: 'middle', fill: C.bg, weight: 700 })
+      segs += t(x + w / 2 - 1, y + 16.5, label, { anchor: 'middle', fill: C.bg, weight: 700 })
     x += w
   })
   const defs = `<clipPath id="ssb"><rect x="${x0}" y="${y}" width="${f(x1 - x0)}" height="${h}" rx="6"/></clipPath>`
@@ -1323,7 +1326,7 @@ function renderFunnel(title: string, entries: Entry[]): ChartRender {
   const x0 = PAD + lw
   const x1 = W - PAD - 92
   const cx = (x0 + x1) / 2
-  const y0 = 32
+  const y0 = 35
   const rowH = (H - 12 - y0) / items.length
   const bh = Math.min(rowH * 0.74, 22)
   let body = ''
@@ -1339,9 +1342,9 @@ function renderFunnel(title: string, entries: Entry[]): ChartRender {
       body += `<polygon points="${f(cx - w / 2)},${f(ya)} ${f(cx + w / 2)},${f(ya)} ${f(cx + nw / 2)},${f(yb)} ${f(cx - nw / 2)},${f(yb)}" fill="${color(i)}" fill-opacity="0.14"/>`
     }
     body += rect(cx - w / 2, cy - bh / 2, w, bh, color(i), 3)
-    body += t(x0 - 8, cy + 3, truncate(e.label, 16), { anchor: 'end', fill: C.muted })
-    body += t(W - PAD - 46, cy + 3, fmt(e.value), { anchor: 'end', fill: C.text, weight: 600 })
-    body += t(W - PAD, cy + 3, pct(firstV > 0 ? e.value / firstV : NaN), {
+    body += t(x0 - 8, cy + 4, truncate(e.label, 16), { anchor: 'end', fill: C.muted })
+    body += t(W - PAD - 54, cy + 4, fmt(e.value), { anchor: 'end', fill: C.text, weight: 600 })
+    body += t(W - PAD, cy + 4, pct(firstV > 0 ? e.value / firstV : NaN), {
       anchor: 'end',
       fill: C.faint,
     })
@@ -1517,14 +1520,14 @@ function renderHeatmap(title: string, cd: CatData): ChartRender {
   const lw = Math.min(Math.max(...rows.map((s) => len(s.name))), 14) * CW + 10
   const x0 = PAD + lw
   const x1 = W - PAD
-  const y0 = 32
-  const y1 = H - 24
+  const y0 = 35
+  const y1 = H - 27
   const cw = (x1 - x0) / nCols
   const ch = (y1 - y0) / rows.length
   let body = ''
   rows.forEach((s, ri) => {
     const y = y0 + ri * ch
-    body += t(x0 - 6, y + ch / 2 + 3, truncate(s.name, 14), { anchor: 'end', fill: C.muted })
+    body += t(x0 - 6, y + ch / 2 + 4, truncate(s.name, 14), { anchor: 'end', fill: C.muted })
     s.values.forEach((v, ci) => {
       const x = x0 + ci * cw
       if (v === null) {
@@ -1535,10 +1538,10 @@ function renderHeatmap(title: string, cd: CatData): ChartRender {
       const c = diverging && v < 0 ? PALETTE[2]! : PALETTE[0]!
       body += rect(x + 1, y + 1, cw - 2, ch - 2, c, 2, ` fill-opacity="${f(0.1 + 0.9 * k)}"`)
       if (cw >= 26 && ch >= 12)
-        body += t(x + cw / 2, y + ch / 2 + 3, fmt(v), {
+        body += t(x + cw / 2, y + ch / 2 + 4, fmt(v), {
           anchor: 'middle',
           fill: k > 0.55 ? C.bg : C.text,
-          size: 8,
+          size: 10,
         })
     })
   })
