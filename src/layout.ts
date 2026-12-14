@@ -36,6 +36,8 @@ export interface Frame {
   controls: Control[]
   streaming: boolean
   loading: boolean
+  /** Streaming, and the program still names statements that have not arrived. */
+  more?: boolean
 }
 type Props = Record<string, any>
 const list = (value: unknown): any[] => (Array.isArray(value) ? value : [])

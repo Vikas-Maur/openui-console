@@ -157,6 +157,22 @@ describe('streaming regressions', () => {
     )
     expect(ui.source).toBe(program)
   })
+  it('says when a streamed program still names statements that have not arrived', async () => {
+    const frames: { chart: boolean; table: boolean; more?: boolean }[] = []
+    const ui = createConsoleUI({
+      frameOnly: true,
+      onFrame: (frame) =>
+        frames.push({
+          chart: frame.blocks.some((b) => b.kind === 'chart'),
+          table: frame.blocks.some((b) => b.kind === 'table'),
+          more: frame.more,
+        }),
+    })
+    await ui.stream(examples.Traffic.split('\n').map((line) => line + '\n'))
+    // The chart arrives before its table, so the card can keep it in its column.
+    expect(frames.some((f) => f.chart && !f.table && f.more)).toBe(true)
+    expect(frames.at(-1)).toEqual({ chart: true, table: true, more: undefined })
+  })
   it('waits for balanced multiline expressions and locks controls mid-stream', async () => {
     const { ui, out } = setup()
     async function* chunks() {

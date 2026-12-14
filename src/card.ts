@@ -496,7 +496,10 @@ function blocks(s: CardScreen, on: CardActions, add: Add, wide: boolean, width: 
   const charts = body.filter((p) => p.kind === 'chart')
   if (charts.length === 1) body.sort((a, b) => Number(b.kind === 'chart') - Number(a.kind === 'chart'))
   const total = body.reduce((sum, p) => sum + p.height(half), 0)
-  if (!wide || body.length < 2 || total < 260) {
+  // A chart that streams in before the rest of its program takes the column
+  // it will have, so it does not shrink when its table arrives.
+  const alone = wide && body.length === 1 && charts.length === 1 && s.frame.more
+  if (!alone && (!wide || body.length < 2 || total < 260)) {
     for (const p of parts) add(p.make(width))
     return
   }

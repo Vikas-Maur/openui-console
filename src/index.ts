@@ -85,10 +85,10 @@ export function createConsoleUI(options: Options = {}) {
     result = runtime.render(program, streaming)
     runtime.commit()
     view = result.view
-    const pending = streaming
-      ? pendingStatements(program, runtime.getParseResult()?.meta.unresolved ?? [])
-      : undefined
+    const unresolved = runtime.getParseResult()?.meta.unresolved ?? []
+    const pending = streaming ? pendingStatements(program, unresolved) : undefined
     frame = layout(result.tree.root, view, local, result.tree.isQueryLoading, pending)
+    if (streaming && unresolved.length) frame.more = true
     const generation = revision
     if (!options.frameOnly)
       print(
