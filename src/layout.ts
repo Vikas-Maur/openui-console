@@ -16,13 +16,35 @@ export type Tone =
   | 'tag'
   | 'rule'
   | 'metric'
+  /** TextContent "large": large but not bold. */
+  | 'large'
+  /** TextContent "small-heavy": small and bold. */
+  | 'strong'
+  /** A link that is not fetched, in small monospace. */
+  | 'url'
+export type CalloutVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral'
+/** The mark before a callout's title, one per variant. */
+export const calloutMark: Record<CalloutVariant, string> = {
+  success: '✓',
+  warning: '!',
+  error: '✕',
+  info: 'ⓘ',
+  neutral: '•',
+}
+/** One cell of a short row: its lines, each with a tone. */
+export type Cell = { text: string; tone: Tone }[]
 export type Block =
   /** `gap` starts a new paragraph, with space above it. */
-  | { kind: 'text'; text: string; tone: Tone; gap?: boolean }
+  | { kind: 'text'; text: string; tone: Tone; gap?: boolean; language?: string }
   | { kind: 'table'; rows: Record<string, string | number>[] }
   | { kind: 'image'; url: string; alt: string }
   | { kind: 'chart'; svg: string; lines: string[] }
-  | { kind: 'control'; label: string; id: string; selected: boolean; input?: boolean }
+  /** `mark` replaces the ✓ of a selected control, e.g. ● for the open tab. */
+  | { kind: 'control'; label: string; id: string; selected: boolean; input?: boolean; mark?: string }
+  /** A framed note: the variant's mark and title, then the description's lines. */
+  | { kind: 'callout'; variant: CalloutVariant; title: string; lines: string[] }
+  /** Short siblings in a row (a Stack or Card with direction "row"). */
+  | { kind: 'row'; cells: Cell[] }
 export interface Control {
   id: string
   label: string
@@ -51,6 +73,14 @@ const words = (...values: unknown[]) =>
     .join('  ')
 const variant = (v: string): Tone =>
   v === 'danger' || v === 'error' ? 'error' : v === 'success' || v === 'warning' ? v : 'accent'
+const calloutVariant = (v: unknown): CalloutVariant =>
+  v === 'danger' || v === 'error'
+    ? 'error'
+    : v === 'success' || v === 'warning' || v === 'info'
+      ? v
+      : 'neutral'
+const RULE = '────────────'
+const isCard = (v: unknown) => isElementNode(v) && v.typeName === 'Card'
 
 // Icon names are for an icon font. The console shows a monochrome symbol.
 const symbols: [RegExp, string][] = [
@@ -83,16 +113,78 @@ const inline = (text: string) =>
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
 
+export interface Prose {
+  text: string
+  heading: boolean
+  gap: boolean
+  /** A fenced code block: `text` keeps its line breaks. */
+  code?: boolean
+  language?: string
+  /** A pipe table. `text` is a plain fallback. */
+  rows?: Record<string, string>[]
+}
+const fenceOpen = /^(`{3,}|~{3,})\s*([\w+#.-]*)/
+const tableRule = (line: string) => /^[|:\-\s]+$/.test(line) && line.includes('-') && line.includes('|')
+const tableCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => inline(cell.trim()))
+
 /**
  * Markdown as display lines. Blank lines separate paragraphs, wrapped lines
  * join, list items keep their own line with a bullet, and inline marks drop.
+ * Fenced code keeps its lines, and a pipe table becomes rows.
  */
 export function markdown(source: string) {
-  const parts: { text: string; heading: boolean; gap: boolean }[] = []
+  const parts: Prose[] = []
   let gap = false,
     open = false
-  for (const raw of source.split('\n')) {
-    const text = raw.trim()
+  const lines = source.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const text = lines[i].trim()
+    const fence = fenceOpen.exec(text)
+    if (fence) {
+      // Until the closing fence, or the end while it streams in.
+      const body: string[] = []
+      for (i++; i < lines.length; i++) {
+        const close = lines[i].trim()
+        if (close.startsWith(fence[1]) && !close.replace(/[`~]/g, '')) break
+        body.push(lines[i])
+      }
+      const indent = Math.min(...body.filter((l) => l.trim()).map((l) => l.match(/^\s*/)![0].length))
+      const code = body.map((l) => l.slice(Number.isFinite(indent) ? indent : 0).trimEnd())
+      parts.push({
+        text: code.join('\n').replace(/^\n+|\n+$/g, ''),
+        heading: false,
+        gap: false,
+        code: true,
+        ...(fence[2] ? { language: fence[2] } : {}),
+      })
+      gap = open = false
+      continue
+    }
+    if (text.includes('|') && i + 1 < lines.length && tableRule(lines[i + 1].trim())) {
+      const head = tableCells(text).map((c) => c || 'Column')
+      const rows: Record<string, string>[] = []
+      for (i += 2; i < lines.length && lines[i].trim().includes('|'); i++) {
+        const cells = tableCells(lines[i])
+        const row: Record<string, string> = Object.create(null)
+        head.forEach((name, j) => {
+          let key = name
+          while (Object.hasOwn(row, key)) key += ' '
+          row[key] = cells[j] ?? ''
+        })
+        rows.push(row)
+      }
+      i--
+      const fallback = [head, ...rows.map((r) => Object.values(r))].map((r) => r.join(' · '))
+      parts.push({ text: fallback.join('\n'), heading: false, gap: false, rows })
+      gap = open = false
+      continue
+    }
     if (!text) {
       gap = parts.length > 0
       open = false
@@ -128,6 +220,36 @@ export function layout(
     const text = str(value)
     if (text) blocks.push(gap ? { kind: 'text', text, tone, gap } : { kind: 'text', text, tone })
   }
+  /** Markdown as blocks: paragraphs in `tone`, headings, framed code and tables. */
+  function prose(source: unknown, tone: Tone = 'text', first = false) {
+    for (const [i, part] of markdown(str(source)).entries()) {
+      if (part.rows) blocks.push({ kind: 'table', rows: part.rows })
+      else if (part.code) {
+        if (part.text)
+          blocks.push(
+            part.language
+              ? { kind: 'text', text: part.text, tone: 'code', language: part.language }
+              : { kind: 'text', text: part.text, tone: 'code' },
+          )
+      } else line(part.text, part.heading ? 'subheading' : tone, i > 0 ? part.gap : first)
+    }
+  }
+  /** Visit siblings. A Card right after another Card gets a rule between them. */
+  function each(items: unknown[], form?: string, starts?: number[]) {
+    items.forEach((v, i) => {
+      const last = blocks.at(-1)
+      if (
+        i > 0 &&
+        isCard(v) &&
+        isCard(items[i - 1]) &&
+        last &&
+        !(last.kind === 'text' && last.tone === 'rule')
+      )
+        line(RULE, 'rule')
+      starts?.push(blocks.length)
+      visit(v, form)
+    })
+  }
   function image(src: unknown, alt: string) {
     // No network requests from generated code. Only local raster data can become CSS.
     if (
@@ -136,7 +258,10 @@ export function layout(
       /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(src)
     ) {
       blocks.push({ kind: 'image', url: src, alt })
-    } else line(words(alt, typeof src === 'string' && /^https?:\/\//i.test(src) ? src : ''), 'accent')
+    } else {
+      line('▣  ' + alt, 'accent')
+      if (typeof src === 'string' && /^https?:\/\//i.test(src)) line(src, 'url')
+    }
   }
   function control(
     id: string,
@@ -258,7 +383,7 @@ export function layout(
   }
   function visit(value: unknown, form?: string) {
     if (Array.isArray(value)) {
-      value.forEach((v) => visit(v, form))
+      each(value, form)
       return
     }
     if (!isElementNode(value)) {
@@ -299,10 +424,39 @@ export function layout(
     }
     switch (type) {
       case 'Stack':
-      case 'Card':
+      case 'Card': {
         line(p.title, 'heading')
-        children(p.children)
+        if (p.direction !== 'row' || !Array.isArray(p.children)) {
+          children(p.children)
+          break
+        }
+        // Short siblings in a row (a few words or a number each) share one line of cells.
+        const start = blocks.length,
+          before = controls.length,
+          starts: number[] = []
+        each(p.children, form, starts)
+        const cells = starts
+          .map((at, j) => blocks.slice(at, starts[j + 1] ?? blocks.length))
+          .map((part) => part.filter((b) => !(b.kind === 'text' && b.tone === 'rule')))
+          .filter((part) => part.length)
+        const short =
+          controls.length === before &&
+          cells.length >= 2 &&
+          cells.length <= 6 &&
+          cells.every(
+            (part) =>
+              part.length <= 3 &&
+              part.every((b) => b.kind === 'text' && b.tone !== 'code' && b.text.length <= 40),
+          )
+        if (short)
+          blocks.splice(start, blocks.length - start, {
+            kind: 'row',
+            cells: cells.map((part) =>
+              part.flatMap((b) => (b.kind === 'text' ? [{ text: b.text, tone: b.tone }] : [])),
+            ),
+          })
         break
+      }
       case 'Metric':
         line(words(p.label, p.value), 'metric')
         break
@@ -312,9 +466,19 @@ export function layout(
         line(p.subtitle ?? p.description, 'muted')
         break
       case 'TextContent': {
-        const tone = p.size?.includes('large') ? 'metric' : p.size === 'small' ? 'muted' : 'text'
-        // Models often put Markdown emphasis in plain text. Show the words, not the marks.
-        line(inline(str(p.text)), tone, tone === 'text' && afterProse())
+        const size = str(p.size)
+        const tone: Tone =
+          size === 'large-heavy'
+            ? 'metric'
+            : size === 'large'
+              ? 'large'
+              : size === 'small-heavy'
+                ? 'strong'
+                : size === 'small'
+                  ? 'muted'
+                  : 'text'
+        // TextContent supports Markdown: lists, paragraphs, code and tables.
+        prose(p.text, tone, tone === 'text' && afterProse())
         break
       }
       case 'Text':
@@ -324,19 +488,31 @@ export function layout(
       case 'Label':
         line(p.text, 'subheading')
         break
-      case 'MarkDownRenderer': {
-        const first = afterProse()
-        for (const [i, part] of markdown(str(p.textMarkdown)).entries())
-          line(part.text, part.heading ? 'subheading' : 'text', i > 0 ? part.gap : first)
+      case 'MarkDownRenderer':
+        prose(p.textMarkdown, 'text', afterProse())
+        break
+      case 'CodeBlock': {
+        const code = str(p.codeString),
+          language = str(p.language)
+        if (code)
+          blocks.push(
+            language
+              ? { kind: 'text', text: code, tone: 'code', language }
+              : { kind: 'text', text: code, tone: 'code' },
+          )
+        else line(language, 'muted')
         break
       }
-      case 'CodeBlock':
-        line(p.language, 'muted')
-        line(p.codeString, 'code')
-        break
       case 'Callout':
       case 'TextCallout':
-        if (bound(p.visible) !== false) line(words(p.title, p.description), variant(p.variant))
+        if (bound(p.visible) !== false) {
+          const title = inline(str(p.title))
+          const lines = markdown(str(p.description))
+            .map((part) => part.text)
+            .filter(Boolean)
+          if (title || lines.length)
+            blocks.push({ kind: 'callout', variant: calloutVariant(p.variant), title, lines })
+        }
         break
       case 'TagBlock':
         line(list(p.tags).map(str).join('  ·  '), 'tag')
@@ -348,7 +524,7 @@ export function layout(
         )
         break
       case 'Separator':
-        line('────────────', 'rule')
+        line(RULE, 'rule')
         break
       case 'Icon':
         line(symbol(p.name), 'accent')
@@ -399,26 +575,27 @@ export function layout(
             },
             i === tab,
           )
+          // The open tab reads as a tab, not as a ticked checkbox.
+          if (i === tab) Object.assign(blocks.at(-1)!, { mark: '●' })
         })
         children(tab)
         break
       }
-      case 'Accordion':
-        for (const item of list(p.items).filter(isElementNode)) {
+      case 'Accordion': {
+        // One item open at a time, the first until the person opens or closes one.
+        const items = list(p.items).filter(isElementNode)
+        const chosen = local.has(id) ? local.get(id) : props(items[0]).value
+        for (const item of items) {
           const t = props(item),
-            key = id + ':' + t.value,
-            open = !!local.get(key)
-          control(
-            str(t.value),
-            words(open ? '▾' : '▸', t.trigger),
-            () => {
-              local.set(key, !open)
-            },
-            open,
-          )
+            open = chosen != null && t.value === chosen
+          // Not "selected": the ▾ / ▸ already says which item is open.
+          control(str(t.value), words(open ? '▾' : '▸', t.trigger), () => {
+            local.set(id, open ? null : t.value)
+          })
           if (open) children(item)
         }
         break
+      }
       case 'TabItem':
       case 'AccordionItem':
         children(p.content)
@@ -439,12 +616,15 @@ export function layout(
       }
       case 'Modal':
         if (bound(p.open) && !local.get(id)) {
+          // Set apart from the page: a rule above and below.
+          line(RULE, 'rule')
           line(p.title, 'heading')
           children(p.children)
           control(id + '.close', 'Close', () => {
             if (isReactiveAssign(p.open)) view.store.set(p.open.target, false)
             else local.set(id, true)
           })
+          line(RULE, 'rule')
         }
         break
       case 'Steps':
@@ -452,13 +632,15 @@ export function layout(
         list(p.items).forEach((item, i) => {
           const t = props(item)
           line(words(i + 1 + '.', t.title), 'subheading')
-          line(words(t.subtitle ?? t.details, t.image?.src), 'muted')
+          prose(t.subtitle ?? t.details, 'muted')
+          line(t.image?.src, 'muted')
           if (t.action || t.actionLabel) action(id + '.' + i, t.actionLabel || t.title, t.action, form)
         })
         break
       case 'StepsItem':
       case 'ListItem':
-        line(words(p.title, p.details ?? p.subtitle))
+        line(p.title)
+        prose(p.details ?? p.subtitle, 'muted')
         if (p.action) action(id, p.actionLabel || p.title, p.action, form)
         break
       case 'EntityList':

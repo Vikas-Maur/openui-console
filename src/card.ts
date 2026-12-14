@@ -1,6 +1,6 @@
 import { svgDataUrl } from './charts'
 import { formattable, type JsonML } from './formatters'
-import type { Control } from './layout'
+import { calloutMark, type CalloutVariant, type Control, type Tone } from './layout'
 import { choiceMark } from './fields'
 import { clip, glyph, keyboardHint, listStart, spacer, type Screen, type ScreenItem } from './screen'
 
@@ -40,12 +40,34 @@ const tones: Record<string, string> = {
   subheading: `font:600 16px ${sans};padding-top:6px`,
   muted: `color:${muted};font-size:14px`,
   code: `font:14px ${mono};white-space:pre-wrap`,
+  // Monochrome, so the mark, the weight and a left edge tell the variants apart.
   success: 'font-weight:550',
-  warning: 'font-weight:550',
-  error: 'font-weight:550',
+  warning: `font-weight:600;border-left:2px solid ${muted};padding-left:8px`,
+  error: `font-weight:700;border-left:3px solid ${white};padding-left:8px`,
   accent: 'font-weight:550',
   tag: 'font-weight:550',
+  large: `font:400 21px ${sans}`,
+  strong: `font:600 14px ${sans}`,
+  url: `color:${muted};font:13px ${mono}`,
 }
+const marks: Record<string, string> = { success: '✓  ', warning: '!  ', error: '✕  ' }
+/** Line height and average character width of a text tone, for height estimates. */
+function metrics(tone: Tone): [number, number] {
+  if (tone === 'heading' || tone === 'metric') return [34, 13]
+  if (tone === 'large') return [31, 11]
+  if (tone === 'subheading') return [29, 8.2]
+  if (tone === 'muted' || tone === 'strong' || tone === 'url') return [21, 7.6]
+  return [22, 8.2]
+}
+const calloutEdge: Record<CalloutVariant, string> = {
+  error: white,
+  warning: '#c8c8c8',
+  success: '#9a9a9a',
+  info: '#707070',
+  neutral: '#4a4a4a',
+}
+// A frame for code and notes. DevTools keeps backgrounds, borders and padding.
+const framed = `background:#181818;border:1px solid #2a2a2a;border-radius:8px;padding:10px 14px;margin:8px 0`
 const svg = (w: number, h: number, body: string) =>
   `url("${svgDataUrl(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)}")`
 const logo = svg(
@@ -501,16 +523,39 @@ function blocks(
     if (block.kind === 'text') {
       if (block.tone === 'rule')
         put('text', 17, ['div', { style: `border-top:1px solid ${edge};margin:8px 0` }])
-      else {
-        const prefix =
-          block.tone === 'success'
-            ? '✓  '
-            : block.tone === 'warning' || block.tone === 'error'
-              ? '!  '
-              : ''
-        const big = block.tone === 'heading' || block.tone === 'metric'
-        const line = big ? 34 : block.tone === 'subheading' ? 29 : block.tone === 'muted' ? 21 : 22
-        const char = big ? 13 : block.tone === 'muted' ? 7.4 : 8.2
+      else if (block.tone === 'code') {
+        // Framed, with the language as a label inside. Every line of code is a line.
+        const { text, language } = block
+        put(
+          'text',
+          (w) =>
+            40 +
+            (language ? 20 : 0) +
+            20 *
+              text
+                .split('\n')
+                .reduce(
+                  (n, l) => n + Math.max(1, Math.ceil((l.length * 8.4) / Math.max(200, w - 32))),
+                  0,
+                ),
+          [
+            'div',
+            { style: `${framed};font:14px ${mono};line-height:20px;white-space:pre-wrap` },
+            ...(language
+              ? [
+                  [
+                    'div',
+                    { style: `color:${muted};font:12px ${mono};line-height:16px;padding-bottom:4px` },
+                    language,
+                  ] as JsonML,
+                ]
+              : []),
+            text,
+          ],
+        )
+      } else {
+        const prefix = marks[block.tone] ?? ''
+        const [line, char] = metrics(block.tone)
         const gap = block.gap ? 10 : 0
         const last = parts.at(-1)
         put(
@@ -529,6 +574,76 @@ function blocks(
           },
         )
       }
+    } else if (block.kind === 'callout') {
+      // A framed note: a left edge and a mark for the variant, the title in
+      // bold on its own line and the description under it.
+      const { title, lines, variant } = block
+      const mark = calloutMark[variant] + '  '
+      const rows = (text: string, char: number, w: number) =>
+        Math.ceil((text.length * char) / Math.max(160, w - 36))
+      put(
+        'callout',
+        (w) =>
+          40 +
+          (title ? 22 * rows(mark + title, 8.4, w) : 0) +
+          lines.reduce((h, text) => h + 21 * rows(text, 7.6, w), 0),
+        [
+          'div',
+          {
+            style: `${framed};background:#1a1a1a;border-left:3px solid ${calloutEdge[variant]}`,
+          },
+          ...(title
+            ? [
+                [
+                  'div',
+                  { style: `font:${variant === 'error' ? 700 : 600} 15px ${sans};line-height:22px` },
+                  mark + title,
+                ] as JsonML,
+              ]
+            : []),
+          ...lines.map((text, i): JsonML => [
+            'div',
+            { style: `color:#dedede;font:14px ${sans};line-height:21px` },
+            (title || i ? '' : mark) + text,
+          ]),
+        ],
+      )
+    } else if (block.kind === 'row') {
+      // Short siblings side by side: one table row, a cell each.
+      const { cells } = block
+      const n = cells.length
+      put(
+        'row',
+        (w) =>
+          16 +
+          Math.max(
+            ...cells.map((cell) =>
+              cell.reduce((h, t) => {
+                const [line, char] = metrics(t.tone)
+                return h + line * Math.ceil((t.text.length * char) / Math.max(80, w / n - 32))
+              }, 0),
+            ),
+          ),
+        [
+          'table',
+          { style: 'border-collapse:collapse;margin:8px 0' },
+          [
+            'tr',
+            {},
+            ...cells.map((cell, j): JsonML => [
+              'td',
+              {
+                style: `padding:0 ${j < n - 1 ? 24 : 0}px 0 ${j ? 24 : 0}px${j ? `;border-left:1px solid ${edge}` : ''}`,
+              },
+              ...cell.map((t): JsonML => [
+                'div',
+                { style: (tones[t.tone] ?? '').replace(/;?padding-top:\d+px/, '') },
+                (marks[t.tone] ?? '') + t.text,
+              ]),
+            ]),
+          ],
+        ],
+      )
     } else if (block.kind === 'chart') {
       if (s.mode === 'compact')
         put('chart', block.lines.length * 18, [
@@ -595,8 +710,16 @@ function blocks(
       const focused = i === s.focus
       if (!control.field) {
         actions.push(
-          button(chip(block.label, focused, block.selected, s.hints?.['c:' + control.id]), () =>
-            on.control(control),
+          button(
+            chip(
+              block.label,
+              focused,
+              block.selected,
+              s.hints?.['c:' + control.id],
+              14,
+              block.selected && block.mark ? block.mark + '  ' : undefined,
+            ),
+            () => on.control(control),
           ),
         )
         labels.push(block.label)

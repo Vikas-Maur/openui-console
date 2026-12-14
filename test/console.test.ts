@@ -204,9 +204,13 @@ it('only paints local raster data, and leaves remote images as links', () => {
   ui.render('root = Image("Dot","data:image/png;base64,AAAA")')
   expect(ui.frame.blocks[0].kind).toBe('image')
   ui.render('root = Image("Dot","https://example.org/dot.png")')
-  expect(ui.frame.blocks[0]).toMatchObject({ kind: 'text', text: 'Dot  https://example.org/dot.png' })
+  // A mark and the alt text, then the link it would have loaded, in muted monospace.
+  expect(ui.frame.blocks.slice(0, 2)).toEqual([
+    { kind: 'text', tone: 'accent', text: '▣  Dot' },
+    { kind: 'text', tone: 'url', text: 'https://example.org/dot.png' },
+  ])
   ui.render('root = Image("Dot","data:image/svg+xml;base64,AAAA")')
-  expect(ui.frame.blocks[0]).toMatchObject({ kind: 'text', text: 'Dot' })
+  expect(ui.frame.blocks).toEqual([{ kind: 'text', tone: 'accent', text: '▣  Dot' }])
 })
 
 it('only shows a verdict for the requested region and ignores late query results', async () => {
@@ -223,8 +227,9 @@ it('only shows a verdict for the requested region and ignores late query results
   pending.get('east')!({ region: 'east', latency: 24 })
   await vi.waitFor(() => expect(ui.frame.loading).toBe(false))
   expect(ui.frame.blocks.at(-1)).toMatchObject({
-    tone: 'success',
-    text: expect.stringContaining('US East · 24 ms'),
+    kind: 'callout',
+    variant: 'success',
+    title: expect.stringContaining('US East · 24 ms'),
   })
   await ui.click('west')
   expect(ui.frame.blocks).toEqual([{ kind: 'text', tone: 'muted', text: 'Checking US West…' }])

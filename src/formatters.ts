@@ -1,4 +1,4 @@
-import type { Frame, Tone } from './layout'
+import { calloutMark, type Frame, type Tone } from './layout'
 import { svgDataUrl } from './charts'
 
 // Chrome's custom formatter protocol uses JSONML. A nested object with a body is
@@ -189,7 +189,44 @@ function card(frame: Frame, items: ActionItem[], wide: boolean): JsonML {
     flush()
     switch (block.kind) {
       case 'text':
+        if (block.language)
+          body.push([
+            'div',
+            { style: 'color:#bcbcbc;font:12px monospace;padding-top:4px' },
+            block.language,
+          ])
         body.push(['div', { style: 'padding:2px 0;' + (tones[block.tone] ?? '') }, block.text])
+        break
+      case 'callout':
+        body.push([
+          'div',
+          {
+            style:
+              'background:#1a1a1a;border-left:3px solid #9a9a9a;border-radius:6px;padding:6px 10px;margin:4px 0',
+          },
+          ...[block.title, ...block.lines]
+            .filter(Boolean)
+            .map((text, i): JsonML => [
+              'div',
+              { style: i || !block.title ? 'color:#dedede' : 'font-weight:600' },
+              (i ? '' : calloutMark[block.variant] + '  ') + text,
+            ]),
+        ])
+        break
+      case 'row':
+        body.push([
+          'table',
+          {},
+          [
+            'tr',
+            {},
+            ...block.cells.map((cell): JsonML => [
+              'td',
+              { style: 'padding:2px 20px 2px 0' },
+              ...cell.map((t): JsonML => ['div', { style: tones[t.tone] ?? '' }, t.text]),
+            ]),
+          ],
+        ])
         break
       case 'chart': {
         const url = svgDataUrl(block.svg)

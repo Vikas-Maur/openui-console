@@ -2,6 +2,7 @@ import { createConsoleUI, catalog, type Options, type Control } from './index'
 import { card, cardSpacer, type CardActions } from './card'
 import { onFormatted, registerFormatter, wasFormatted } from './formatters'
 import { listStart, screen, printScreen, spacer, type ScreenItem } from './screen'
+import { calloutMark } from './layout'
 
 export interface Reply {
   message?: string
@@ -425,6 +426,14 @@ export function createConsoleChat(options: ChatOptions) {
       else
         for (const b of frame.blocks) {
           if (b.kind === 'text') lines.push(b.text)
+          if (b.kind === 'callout')
+            lines.push(
+              ...[b.title, ...b.lines]
+                .filter(Boolean)
+                .map((t, i) => (i ? '   ' : calloutMark[b.variant] + '  ') + t),
+            )
+          if (b.kind === 'row')
+            lines.push(b.cells.map((c) => c.map((t) => t.text).join(' ')).join('  │  '))
           if (b.kind === 'image') lines.push(b.alt)
           if (b.kind === 'chart') lines.push(...b.lines)
           if (b.kind === 'table')
