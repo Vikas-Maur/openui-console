@@ -144,12 +144,12 @@ it('edits text, picks options and steps sliders by clicking', async () => {
   await click('+')
   await vi.waitFor(() => expect(values().slice(1)).toEqual(['tools', [2]]))
   await click('Edit')
-  expect(views.at(-1)!.text).toContain('Click the page, type a value for email')
+  expect(views.at(-1)!.text).toContain('Type on the page, or ask`value` in the Console')
   ui.start()
   for (const c of 'reader@example.org') ui.insert(c)
   // Typed text is drawn together, once, in clickable mode.
   const drawn = views.length
-  await vi.waitFor(() => expect(views.at(-1)!.text).toContain('reader@example.org│'))
+  await vi.waitFor(() => expect(views.at(-1)!.text).toContain('reader@example.org'))
   expect(views.length).toBe(drawn + 1)
   await ui.key('Enter')
   expect(values()).toEqual(['reader@example.org', 'tools', [2]])
@@ -511,4 +511,15 @@ it('keeps the last screen when a streamed answer stops before anything can be dr
   expect(ui.frame.blocks).toEqual([{ kind: 'text', tone: 'text', text: 'Moons per planet' }])
   expect(svg()).toContain('That answer had nothing to show')
   expect(svg()).toContain('first')
+})
+
+it('fills a field being edited with what is typed at the Console prompt', async () => {
+  const { ui, views, click } = devtools()
+  await ui.ask('book a workshop')
+  await click('Edit')
+  expect(ui.editingField()).toBe('email')
+  expect(views.at(-1)!.text).toContain('ask`value` in the Console')
+  await ui.ask('reader@example.org')
+  expect(ui.editingField()).toBeUndefined()
+  expect(ui.frame.controls[0].field?.value).toBe('reader@example.org')
 })

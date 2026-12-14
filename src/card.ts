@@ -97,8 +97,29 @@ function chip(
     {
       style: `${colors};border-radius:8px;padding:7px 14px 7px 23px;font:550 ${size}px ${sans};white-space:nowrap;${cover}`,
     },
+    hideTriangle(on ? white : '#1c1c1c'),
     keyBadge(key, on),
     mark + label,
+  ]
+}
+/**
+ * DevTools marks every clickable object with a disclosure triangle and
+ * positions it, so it paints over the button. A nested object is positioned
+ * too and paints later, so a small one in the button's colour covers it. It
+ * takes no room: its margins cancel its width.
+ */
+function hideTriangle(background: string): JsonML {
+  return [
+    'object',
+    {
+      object: formattable([
+        'span',
+        {
+          style: `background:${background};padding:9px 0 5px 14px;margin:0 7px 0 -21px;font-size:14px;line-height:14px`,
+        },
+        '\u200b',
+      ]),
+    },
   ]
 }
 const button = (header: JsonML, run: () => void): JsonML => [
@@ -586,7 +607,8 @@ function blocks(
       const words = [control.id, ...choices.map((c) => c.label)]
       put(
         'control',
-        (w) => (choices.length ? 50 * chipLines(words, w, !!s.hints) : 50),
+        (w) =>
+          choices.length ? 50 * chipLines(words, w, !!s.hints) : s.editing === control.id ? 64 : 50,
         field(s, control, focused, on),
         { controls: [i!] },
       )
@@ -672,7 +694,7 @@ function field(s: CardScreen, control: Control, focused: boolean, on: CardAction
   const name: JsonML = [
     'span',
     {
-      style: `color:${focused ? white : muted};font:${focused ? 600 : 500} 13px ${mono};padding-right:12px`,
+      style: `color:${focused ? white : muted};font:${focused ? 600 : 500} 13px ${mono};padding-right:12px;white-space:nowrap`,
     },
     (focused ? '› ' : '') + control.id,
   ]
@@ -712,13 +734,32 @@ function field(s: CardScreen, control: Control, focused: boolean, on: CardAction
       ),
     )
   const editing = s.editing === control.id
-  const value = editing ? s.input.slice(0, s.cursor) + '│' + s.input.slice(s.cursor) : f.display
+  if (editing)
+    return [
+      'div',
+      {},
+      row(name, [
+        'span',
+        { style: `font:15px ${mono};color:${white};white-space:pre` },
+        s.input.slice(0, s.cursor),
+        s.active ? caret : '',
+        s.input.slice(s.cursor),
+      ]),
+      [
+        'div',
+        { style: `color:${muted};font:13px ${mono};line-height:18px;margin:-10px 0 4px` },
+        s.active ? 'Enter saves · Esc cancels' : 'Type on the page, or ask`value` in the Console',
+      ],
+    ]
   return row(
     name,
-    ['span', { style: `font:15px ${mono};color:${editing ? white : '#dedede'}` }, value || '—'],
-    editing ? '' : button(chip('Edit', focused, false, key), () => on.edit(control)),
+    ['span', { style: `font:15px ${mono};color:#dedede` }, f.display || '—'],
+    button(chip('Edit', focused, false, key), () => on.edit(control)),
   )
 }
+
+// A text caret that takes no room. A │ character sits mid-cell and looks like a space.
+const caret: JsonML = ['span', { style: `border-left:2px solid ${white};margin-right:-2px` }, '']
 
 function composer(s: CardScreen): JsonML {
   // Without the keyboard the box stays, dimmed and without a caret. The page
@@ -730,21 +771,17 @@ function composer(s: CardScreen): JsonML {
   const start = Math.max(0, s.cursor - fit)
   const shown = s.input.slice(start, start + fit)
   const at = s.cursor - start
-  const caret = live ? '│' : ''
-  const text =
-    s.input && !s.editing
-      ? (start ? '…' : '') +
-        shown.slice(0, at) +
-        caret +
-        shown.slice(at) +
-        (start + fit < s.input.length ? '…' : '')
-      : ''
+  const typed = !!s.input && !s.editing
+  const before = typed ? (start ? '…' : '') + shown.slice(0, at) : ''
+  const after = typed ? shown.slice(at) + (start + fit < s.input.length ? '…' : '') : placeholder
   return [
     'div',
     {
-      style: `margin-top:14px;background:${live ? '#1c1c1c' : '#141414'};border:1px solid ${live ? '#a6a6a6' : '#3a3a3a'};border-radius:10px;padding:0 12px 0 18px;font:16px ${mono};line-height:58px;color:${text && live ? white : muted};white-space:pre`,
+      style: `margin-top:14px;background:${live ? '#1c1c1c' : '#141414'};border:1px solid ${live ? '#a6a6a6' : '#3a3a3a'};border-radius:10px;padding:0 12px 0 18px;font:16px ${mono};line-height:58px;color:${typed && live ? white : muted};white-space:pre`,
     },
-    '›  ' + (text || (s.editing ? '' : caret) + placeholder),
+    '›  ' + before,
+    live && !s.editing ? caret : '',
+    after,
     right(58, '', [
       'span',
       {

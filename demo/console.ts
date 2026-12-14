@@ -193,7 +193,8 @@ function consoleState(): 'closed' | 'other' | 'open' {
 function showState() {
   const state = consoleState()
   const active = ui.isActive()
-  const key = state + active
+  const field = ui.editingField()
+  const key = state + active + field
   if (key === shown) return
   shown = key
   document.body.dataset.console = state === 'open' ? (active ? 'typing' : 'open') : state
@@ -203,6 +204,11 @@ function showState() {
   else if (state === 'other') {
     heading.innerHTML = 'Open the <em>Console tab</em>'
     note.textContent = 'DevTools is on another panel.'
+  } else if (field) {
+    // A form field is waiting for a value.
+    heading.innerHTML = active ? `Type the <em></em>` : 'Click here <em>to type</em>'
+    if (active) heading.querySelector('em')!.textContent = field
+    note.textContent = active ? 'Enter saves. Esc cancels.' : `Then type the ${field} and press Enter.`
   } else if (active) {
     heading.innerHTML = 'Keyboard <em>on</em>'
     note.textContent = 'Type here. Esc pauses.'

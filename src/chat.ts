@@ -468,9 +468,8 @@ export function createConsoleChat(options: ChatOptions) {
       select(ui.frame.controls.indexOf(live))
       editing = live
       draft('')
-      status = active
-        ? 'Type a value for ' + live.id + ' and press Enter. Esc cancels.'
-        : 'Click the page, type a value for ' + live.id + ' and press Enter.'
+      // The field itself and the page say how to type the value.
+      status = ''
       draw()
     },
     command(name) {
@@ -559,6 +558,13 @@ export function createConsoleChat(options: ChatOptions) {
   async function ask(value: string) {
     const request = value.trim()
     if (!request) return
+    // A field waiting for a value takes what was typed at the Console prompt.
+    if (editing && !job && !ui.frame.streaming) {
+      const control = editing
+      editing = undefined
+      draft()
+      return apply(control, value)
+    }
     probe = true
     if (options.clear && frames >= 150) {
       options.clear()
@@ -949,5 +955,7 @@ export function createConsoleChat(options: ChatOptions) {
     isActive: () => active,
     /** True once DevTools drew the last screen as a clickable card, false if it did not. */
     isClickable: () => clickable,
+    /** The field waiting for a typed value, if any. */
+    editingField: () => editing?.id,
   })
 }

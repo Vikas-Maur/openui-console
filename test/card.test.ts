@@ -63,7 +63,9 @@ it('keeps the conversation column one height while the prompt and the input grow
   })
   expect(typed.height).toBe(short.height)
   // The input box shows the end of the text around the cursor and never grows.
-  expect(typed.composer).toBe('…? Add a chart of moons per planet│')
+  expect(typed.composer).toBe('…? Add a chart of moons per planet')
+  // The caret is a bar with no width, not a character that reads as a space.
+  expect(JSON.stringify(typed.side)).toContain('planet",["span",{"style":"border-left:2px solid')
   const long = draw({ prompt: 'Why does Jupiter have so many moons? Add a chart of moons per planet' })
   const longer = draw({ prompt: 'word '.repeat(80), previousPrompt: 'an earlier request '.repeat(9) })
   expect(long.height).toBe(short.height + 23)
