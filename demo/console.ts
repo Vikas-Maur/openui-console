@@ -1,7 +1,8 @@
 import { catalog, createConsoleChat } from '../src'
 import { componentSource } from './catalog'
 import { examples, type Example } from './examples'
-import { replyFor, templates, templateNames, type Reply } from './requests'
+import { matchTool } from '../api/_tools'
+import { liveOffline, liveTemplates, replyFor, templates, templateNames, type Reply } from './requests'
 
 const glyphs = {
   Traffic: 'line',
@@ -65,7 +66,16 @@ async function generate(prompt: string, previous: string, signal: AbortSignal) {
   if (!response || [404, 405, 501].includes(response.status)) return
   if (!response.ok || !response.body)
     return { message: (await response.text().catch(() => '')) || 'The model request failed.' }
-  return { message: 'Generated live with Gemini.', source: openui(response.body) }
+  const data = response.headers.get('x-data')
+  return {
+    message:
+      data === 'unavailable'
+        ? 'Live data is unavailable.'
+        : data
+          ? 'Live data from Monid, drawn by Gemini.'
+          : 'Generated live with Gemini.',
+    source: openui(response.body),
+  }
 }
 let draws = 0,
   typedInConsole = false,
@@ -96,11 +106,14 @@ const ui = createConsoleChat({
         : Math.min(620, Math.max(380, (window.innerHeight - 104) * 0.72)),
     }
   },
-  templates: templateNames.map((name) => ({
-    label: templates[name].title,
-    prompt: templates[name].prompt,
-    glyph: glyphs[name],
-  })),
+  templates: [
+    ...templateNames.map((name) => ({
+      label: templates[name].title,
+      prompt: templates[name].prompt,
+      glyph: glyphs[name],
+    })),
+    ...liveTemplates.map(({ title, prompt, glyph }) => ({ label: title, prompt, glyph })),
+  ],
   async respond(text, previous, signal) {
     const reply: Reply = replyFor(text, previous)
     // Follow-ups to a generated program also go back to the model.
@@ -110,23 +123,27 @@ const ui = createConsoleChat({
     // local template or a short command such as "traffic". "How black holes
     // form" is a question for the model, not the form template.
     const request = text.trim().toLowerCase()
+    // Live data (GitHub PRs, weather, crypto, …) always asks the server.
+    const data = !!matchTool(text)
     const local =
       /^root\s*=/.test(request) ||
-      templateNames.some(
-        (name) =>
-          request === templates[name].prompt.toLowerCase() ||
-          request === templates[name].title.toLowerCase(),
-      ) ||
-      (!followUp && reply.patch !== undefined) ||
-      (!followUp &&
-        !reply.unmatched &&
-        // A greeting deserves a real answer when a model is there.
-        !/^(hi|hello|hey)\b/.test(request) &&
-        request.split(/\s+/).length <= 3)
+      (!data &&
+        (templateNames.some(
+          (name) =>
+            request === templates[name].prompt.toLowerCase() ||
+            request === templates[name].title.toLowerCase(),
+        ) ||
+          (!followUp && reply.patch !== undefined) ||
+          (!followUp &&
+            !reply.unmatched &&
+            // A greeting deserves a real answer when a model is there.
+            !/^(hi|hello|hey)\b/.test(request) &&
+            request.split(/\s+/).length <= 3)))
     if (live && !local) {
       const answer = await generate(text, followUp ? previous : '', signal)
       if (answer) return answer
     }
+    if (data) return { message: liveOffline }
     if (reply.patch || !reply.source) return reply
     return { source: chunks(reply.source, signal) }
   },
