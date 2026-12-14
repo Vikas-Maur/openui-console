@@ -84,7 +84,7 @@ export const tools: Record<ToolName, ToolSpec> = {
           comments: num(pr.comments, 0),
           url: clip(pr.url, 160),
         })),
-    draw: 'a chart of PRs per repo or per month, split by state, and a Table of the PRs (repo, title, state, created, merged)',
+    draw: 'a stacked BarChart of PRs per repo split by state, and a Table with columns repo, title, state, created',
   },
   'trending-repos': {
     provider: 'anyapi',
@@ -98,7 +98,7 @@ export const tools: Record<ToolName, ToolSpec> = {
     }),
     rows: (output) =>
       list(output, 'data', 'repos')
-        .slice(0, 25)
+        .slice(0, 12)
         .map((repo) => ({
           rank: num(repo.rank, 0),
           repo: clip(repo.fullName, 60),
@@ -108,7 +108,7 @@ export const tools: Record<ToolName, ToolSpec> = {
           forks: num(repo.forks, 0),
           description: clip(repo.description, 80),
         })),
-    draw: 'a HorizontalBarChart of stars gained per repo, and a Table of the repos',
+    draw: 'a HorizontalBarChart of stars gained per repo, and a Table with columns repo, language, stars, stars gained',
   },
   'hacker-news': {
     provider: 'litescrape',
@@ -117,10 +117,10 @@ export const tools: Record<ToolName, ToolSpec> = {
     timeoutMs: 25000,
     title: ({ feed }) => `Hacker News · ${feed === 'top' ? 'front page' : feed + ' stories'}`,
     subtitle: () => 'Live from news.ycombinator.com via Monid',
-    input: ({ feed }) => ({ queryParams: { feed, limit: 20, timeout: 20 } }),
+    input: ({ feed }) => ({ queryParams: { feed, limit: 12, timeout: 20 } }),
     rows: (output) =>
       list(output, 'stories')
-        .slice(0, 20)
+        .slice(0, 12)
         .map((story, i) => ({
           rank: i + 1,
           title: clip(story.title, 90),
@@ -129,7 +129,7 @@ export const tools: Record<ToolName, ToolSpec> = {
           by: clip(story.by, 30),
           site: host(story.url),
         })),
-    draw: 'a HorizontalBarChart of points per story (short titles as labels), and a Table of the stories',
+    draw: 'a HorizontalBarChart of points for the top 8 stories (titles cut to 24 characters as labels), and a Table with columns rank, title, points, comments',
   },
   crypto: {
     provider: 'crawl4ai',
@@ -139,11 +139,11 @@ export const tools: Record<ToolName, ToolSpec> = {
     title: ({ coins }) => (coins ? 'Crypto prices' : 'Top crypto by market cap'),
     subtitle: ({ currency }) => `CoinGecko markets in ${currency.toUpperCase()} via Monid`,
     input: ({ coins, currency }) => ({
-      body: { coins, currency, limit: coins ? coins.split(',').length : 12, timeout: 15 },
+      body: { coins, currency, limit: coins ? coins.split(',').length : 10, timeout: 15 },
     }),
     rows: (output) =>
       list(output, 'rows')
-        .slice(0, 15)
+        .slice(0, 10)
         .map((coin) => ({
           rank: num(coin.rank, 0),
           coin: clip(coin.name, 30),
@@ -153,7 +153,7 @@ export const tools: Record<ToolName, ToolSpec> = {
           market_cap_billions: typeof coin.market_cap === 'number' ? num(coin.market_cap / 1e9) : null,
           volume_24h_billions: typeof coin.volume_24h === 'number' ? num(coin.volume_24h / 1e9) : null,
         })),
-    draw: 'a BarChart of 24h change % per coin, and a Table of price, change and market cap',
+    draw: 'a BarChart of 24h change % per coin (symbols as labels), and a Table with columns coin, price, 24h %, market cap $B',
   },
   weather: {
     provider: 'crawl4ai',
@@ -177,7 +177,7 @@ export const tools: Record<ToolName, ToolSpec> = {
           rain_chance_pct: num(d.precipitation_chance, 0),
           wind_max_kmh: num(d.wind_max, 1),
         })),
-    draw: 'a LineChart of daily high and low °C by date, and a Table of the days with weather and rain',
+    draw: 'a LineChart of daily high and low °C (short dates such as "Dec 15" as labels), and a Table with columns day, weather, high, low, rain %',
   },
 }
 
@@ -280,7 +280,7 @@ export function dataPrompt(call: ToolCall, rows: Row[], prompt: string) {
     `Data (use only this): ${rows.length} rows of live data fetched just now through Monid (${spec.provider} ${spec.endpoint}), as columns:`,
     JSON.stringify(columns),
     '',
-    `Build the answer from this data only. Never invent, drop or change values. Start with CardHeader(${JSON.stringify(spec.title(call.args))}, ${JSON.stringify(spec.subtitle(call.args, rows))}), then ${spec.draw}. Use the column arrays above as the labels, series and Col data. Leave out url columns from the table. Add a one-line MarkDownRenderer insight under the chart only if the data supports it.`,
+    `Build the answer from this data only. Never invent, drop or change values. Start with CardHeader(${JSON.stringify(spec.title(call.args))}, ${JSON.stringify(spec.subtitle(call.args, rows))}), then ${spec.draw}. Use the column arrays above as the labels, series and Col data. The Console is narrow, so keep the Table to the columns named, with short headers, and leave out urls. Add a one-line MarkDownRenderer insight under the chart only if the data supports it.`,
   ].join('\n')
 }
 

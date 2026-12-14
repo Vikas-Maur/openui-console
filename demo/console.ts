@@ -140,7 +140,8 @@ const ui = createConsoleChat({
             !/^(hi|hello|hey)\b/.test(request) &&
             request.split(/\s+/).length <= 3)))
     if (live && !local) {
-      const answer = await generate(text, followUp ? previous : '', signal)
+      // A live data request starts a fresh answer from the rows it fetches.
+      const answer = await generate(text, followUp && !data ? previous : '', signal)
       if (answer) return answer
     }
     if (data) return { message: liveOffline }
