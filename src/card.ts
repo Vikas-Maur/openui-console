@@ -864,33 +864,50 @@ function blocks(
       else if (block.tone === 'code') {
         // Framed, with the language as a label inside. Every line of code is a line.
         const { text, language } = block
-        put(
-          'text',
-          (w) =>
-            40 +
-            (language ? 20 : 0) +
-            20 *
-              text
-                .split('\n')
-                .reduce(
-                  (n, l) => n + Math.max(1, Math.ceil((l.length * 8.4) / Math.max(200, w - 32))),
-                  0,
-                ),
-          [
-            'div',
-            { style: `${framed};font:14px ${mono};line-height:20px;white-space:pre-wrap` },
-            ...(language
-              ? [
-                  [
-                    'div',
-                    { style: `color:${muted};font:12px ${mono};line-height:16px;padding-bottom:4px` },
-                    language,
-                  ] as JsonML,
-                ]
-              : []),
-            text,
-          ],
-        )
+        const lines = (code: string, w: number) =>
+          code
+            .split('\n')
+            .reduce((n, l) => n + Math.max(1, Math.ceil((l.length * 8.4) / Math.max(200, w - 32))), 0)
+        // In a short dock, code taller than a column goes in pieces, so
+        // PgUp and PgDn reach all of it. Only the first names the language.
+        const half = Math.floor((width - 30) / 2)
+        const pieces: string[] = []
+        if (wide && 60 + 20 * lines(text, half) > room) {
+          let piece: string[] = [],
+            used = 0
+          for (const l of text.split('\n')) {
+            const h = lines(l, half)
+            if (piece.length && 60 + 20 * (used + h) > room - 50) {
+              pieces.push(piece.join('\n'))
+              piece = []
+              used = 0
+            }
+            piece.push(l)
+            used += h
+          }
+          pieces.push(piece.join('\n'))
+        } else pieces.push(text)
+        pieces.forEach((code, i) => {
+          const label = i ? undefined : language
+          put(
+            'text',
+            (w) => 40 + (label ? 20 : 0) + 20 * lines(code, w),
+            [
+              'div',
+              { style: `${framed};font:14px ${mono};line-height:20px;white-space:pre-wrap` },
+              ...(label
+                ? [
+                    [
+                      'div',
+                      { style: `color:${muted};font:12px ${mono};line-height:16px;padding-bottom:4px` },
+                      label,
+                    ] as JsonML,
+                  ]
+                : []),
+              code,
+            ],
+          )
+        })
       } else {
         const prefix = marks[block.tone] ?? ''
         const [plain, char] = metrics(block.tone)
@@ -1047,19 +1064,30 @@ function blocks(
         },
         String(value ?? ''),
       ]
-      put(
-        'table',
-        (w) => (natural > w ? 30 + 24 * Math.ceil(natural / w) : 34) * (rows.length + 1) + 16,
-        (w) => {
-          const wrap = natural > w
-          return [
-            'table',
-            { style: 'border-collapse:collapse;margin:8px 0' },
-            ['tr', {}, ...columns.map((c) => cell(c, true, wrap, numeric.has(c)))],
-            ...rows.map((r): JsonML => ['tr', {}, ...columns.map((c) => cell(r[c], false, wrap))]),
-          ]
-        },
-      )
+      const line = (w: number) => (natural > w ? 30 + 24 * Math.ceil(natural / w) : 34)
+      // In a short dock, a table taller than a column goes in pieces, each
+      // with its header, so its rows flow into columns and pages.
+      const row = line(Math.floor((width - 30) / 2))
+      const per =
+        wide && row * (rows.length + 1) + 16 > room
+          ? Math.max(3, Math.floor((room - 66) / row) - 1)
+          : rows.length
+      for (let start = 0; start < rows.length; start += per) {
+        const piece = rows.slice(start, start + per)
+        put(
+          'table',
+          (w) => line(w) * (piece.length + 1) + 16,
+          (w) => {
+            const wrap = natural > w
+            return [
+              'table',
+              { style: 'border-collapse:collapse;margin:8px 0' },
+              ['tr', {}, ...columns.map((c) => cell(c, true, wrap, numeric.has(c)))],
+              ...piece.map((r): JsonML => ['tr', {}, ...columns.map((c) => cell(r[c], false, wrap))]),
+            ]
+          },
+        )
+      }
     } else if (block.kind === 'control') {
       const i = index.get(block.id)
       const control = i === undefined ? undefined : s.frame.controls[i]
