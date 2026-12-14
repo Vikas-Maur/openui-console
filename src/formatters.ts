@@ -165,6 +165,7 @@ function card(frame: Frame, items: ActionItem[], wide: boolean): JsonML {
     heading: 'font:600 19px system-ui;color:#ffffff',
     subheading: 'font-weight:600;color:#dedede;padding-top:6px',
     metric: 'font:600 21px system-ui;color:#f4f4f4',
+    strong: 'font-weight:600;color:#f4f4f4',
     muted: 'color:#bcbcbc;font-size:13px',
     success: 'color:#f4f4f4',
     error: 'color:#eeeeee',
