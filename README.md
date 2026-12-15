@@ -156,6 +156,25 @@ async function respond(text, previous, signal) {
 
 Escape aborts the supplied signal. [api/generate.ts](api/generate.ts) is a complete Gemini version of this endpoint.
 
+### Send errors back to the model
+
+The renderer draws what it can and never guesses what a model meant. Instead, it can return the errors to the model that wrote the program. Add a `correct` callback. If an answer has errors, the chat calls it once with a request that lists each error, the statement it is in and the component's signature. The fixed statements you return are merged into the program by name, so the screen and its state stay. Return `{}` to keep the answer and show its errors.
+
+```js
+async function correct(request, program, signal) {
+  const response = await fetch('/api/openui', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: request, previous: program, fix: true }),
+    signal,
+  })
+  if (!response.ok) return {}
+  return { patch: await response.text() }
+}
+```
+
+If the fix has more errors than the answer, the chat keeps the answer.
+
 ## Renderer track
 
 | Criterion | Evidence |

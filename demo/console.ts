@@ -1,3 +1,4 @@
+import { mergeStatements } from '@openuidev/lang-core'
 import { catalog, createConsoleChat } from '../src'
 import { componentSource } from './catalog'
 import { examples, type Example } from './examples'
@@ -56,11 +57,11 @@ async function* openui(body: ReadableStream<Uint8Array>) {
     reader.cancel().catch(() => {})
   }
 }
-async function generate(prompt: string, previous: string, signal: AbortSignal) {
+async function generate(prompt: string, previous: string, signal: AbortSignal, fix = false) {
   const response = await fetch('/api/generate', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ prompt, previous }),
+    body: JSON.stringify({ prompt, previous, ...(fix && { fix }) }),
     signal,
   }).catch(() => undefined)
   if (!response || [404, 405, 501].includes(response.status)) return
@@ -148,6 +149,18 @@ const ui = createConsoleChat({
     if (data && !/^root\s*=/.test(request)) return { message: liveOffline }
     if (reply.patch || !reply.source) return reply
     return { source: chunks(reply.source, signal) }
+  },
+  // Errors go back to the model that wrote the program. A template or a
+  // pasted program keeps its notice: there is no model to ask.
+  async correct(request, program, signal) {
+    if (!live || program.trim() !== liveSource) return {}
+    const answer = await generate(request, program, signal, true)
+    if (!answer?.source || typeof answer.source === 'string') return {}
+    let fix = ''
+    for await (const chunk of answer.source) fix += chunk
+    // The chat merges the fix the same way, so follow-ups still reach the model.
+    liveSource = mergeStatements(program, fix).trim()
+    return { patch: fix }
   },
   tools: {
     health: async ({ region }) => {

@@ -17,7 +17,7 @@ const DEFAULT_MODEL = 'gemini-3.5-flash-lite'
 export async function POST(request: Request): Promise<Response> {
   const key = process.env.GEMINI_API_KEY
   if (!key) return text(501, 'Live generation is not configured. Set GEMINI_API_KEY.')
-  let body: { prompt?: unknown; previous?: unknown }
+  let body: { prompt?: unknown; previous?: unknown; fix?: unknown }
   try {
     body = await request.json()
   } catch {
@@ -25,12 +25,14 @@ export async function POST(request: Request): Promise<Response> {
   }
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
   const previous = typeof body.previous === 'string' ? body.previous : ''
+  // The Console sends a program's errors back to fix. That asks for no data.
+  const fix = body.fix === true && !!previous
   if (!prompt || prompt.length > MAX_PROMPT || previous.length > MAX_PREVIOUS)
     return text(400, `Send a prompt of 1–${MAX_PROMPT} characters.`)
 
   let ask = prompt,
     data = ''
-  const tool = matchTool(prompt, process.env.MONID_GITHUB_USER?.trim())
+  const tool = fix ? undefined : matchTool(prompt, process.env.MONID_GITHUB_USER?.trim())
   if (tool) {
     const spec = tools[tool.tool]
     // Live data that cannot be fetched gets a short notice, not a made-up answer.
@@ -67,9 +69,11 @@ export async function POST(request: Request): Promise<Response> {
               role: 'user',
               parts: [
                 {
-                  text: previous
-                    ? `Current program:\n${previous}\n\n${data ? ask : 'Request: ' + prompt}\n\nReturn the complete updated program.`
-                    : ask,
+                  text: fix
+                    ? `Current program:\n${previous}\n\n${prompt}`
+                    : previous
+                      ? `Current program:\n${previous}\n\n${data ? ask : 'Request: ' + prompt}\n\nReturn the complete updated program.`
+                      : ask,
                 },
               ],
             },

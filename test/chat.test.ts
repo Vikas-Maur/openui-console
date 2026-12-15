@@ -1,9 +1,9 @@
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createConsoleChat, type ChatOptions } from '../src'
-import { smooth } from '../src/chat'
+import { correction, smooth } from '../src/chat'
 import { replyFor, templates, templateNames } from '../demo/requests'
 
-function setup(respond: ChatOptions['respond'] = replyFor) {
+function setup(respond: ChatOptions['respond'] = replyFor, more: Partial<ChatOptions> = {}) {
   const log = vi.fn(),
     clear = vi.fn()
   const ui = createConsoleChat({
@@ -15,6 +15,7 @@ function setup(respond: ChatOptions['respond'] = replyFor) {
       prompt: templates[name].prompt,
     })),
     tools: { health: async ({ region }) => ({ region, latency: 24 }) },
+    ...more,
   })
   const svg = () => {
     const url = String(log.mock.lastCall?.[1]).match(/base64,([\w+/=]+)/)
@@ -346,6 +347,67 @@ it('says why a pasted program shows nothing', async () => {
   await live.ui.ask('chart please')
   expect(live.svg()).toContain('Skipped 2 invalid values in BarChart')
   expect(live.svg()).not.toContain('Generated live.')
+})
+
+describe('errors go back to the model', () => {
+  // Card's second argument is its variant. Models often give it Stack's order.
+  const program = [
+    'root = Stack([card])',
+    'card = Card([header, note], "column", "m")',
+    'header = CardHeader("Front page")',
+    'note = TextContent("Hello")',
+  ].join('\n')
+  const respond = async () => ({ source: program, message: 'Generated live.' })
+
+  it('sends the errors and the program once, then merges the fixed statements', async () => {
+    const correct = vi.fn(async () => ({ patch: 'card = Card([header, note], "card", "column", "m")' }))
+    const { ui, svg } = setup(respond, { correct })
+    await ui.ask('front page')
+    expect(correct).toHaveBeenCalledTimes(1)
+    const [request, previous, , errors] = correct.mock.calls[0] as unknown as Parameters<
+      NonNullable<ChatOptions['correct']>
+    >
+    expect(previous).toBe(program)
+    expect(errors.map((e) => e.path)).toEqual(['/variant', '/direction'])
+    expect(request).toContain('- card = Card: field "/variant" expects one of')
+    expect(request).toContain('Card(children: [...], variant?: "card" | "sunk" | "clear", direction?')
+    expect(request).toContain('Return only the statements you change')
+    expect(ui.errors).toEqual([])
+    expect(ui.source).toContain('note = TextContent("Hello")')
+    expect(ui.source).toContain('"card", "column", "m"')
+    expect(svg()).toContain('Generated live. Fixed 2 invalid values in Card')
+  })
+
+  it('keeps the answer and its notice when there is no fix or the fix is worse', async () => {
+    const none = setup(respond, { correct: async () => ({}) })
+    await none.ui.ask('front page')
+    expect(none.ui.source).toBe(program)
+    expect(none.svg()).toContain('Skipped 2 invalid values in Card')
+    const correct = vi.fn(async () => ({ source: 'card = Card([header, note], 1, 2, 3, 4)' }))
+    const worse = setup(respond, { correct })
+    await worse.ui.ask('front page')
+    expect(correct).toHaveBeenCalledTimes(1)
+    expect(worse.ui.source).toBe(program)
+    expect(worse.svg()).toContain('Skipped 2 invalid values in Card')
+  })
+
+  it('reads a streamed fix to the end and lists at most eight errors', async () => {
+    const correct = async () => ({ source: smooth(['card = Card([header, ', 'note])\n']) })
+    const { ui } = setup(respond, { correct })
+    await ui.ask('front page')
+    expect(ui.errors).toEqual([])
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      source: 'parser' as const,
+      code: 'type-mismatch' as const,
+      message: 'value ' + i,
+      statementId: 's' + i,
+    }))
+    expect(
+      correction(many)
+        .split('\n')
+        .filter((line) => line.startsWith('- ')),
+    ).toHaveLength(8)
+  })
 })
 
 it('shows a program as an answer that quotes its request and goes back', async () => {

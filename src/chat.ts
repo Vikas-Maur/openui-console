@@ -3,6 +3,7 @@ import { card, cardSpacer, type CardActions } from './card'
 import { onFormatted, registerFormatter, wasFormatted } from './formatters'
 import { listRows, listStart, screen, printScreen, spacerAbove, type ScreenItem } from './screen'
 import { calloutMark } from './layout'
+import type { OpenUIError } from '@openuidev/lang-core'
 
 export interface Reply {
   message?: string
@@ -12,6 +13,19 @@ export interface Reply {
 export interface ChatOptions extends Omit<Options, 'interactive' | 'frameOnly' | 'beforeSnapshot'> {
   templates?: (ScreenItem & { prompt: string })[]
   respond: (text: string, previous: string, signal: AbortSignal) => Reply | Promise<Reply>
+  /**
+   * Send the errors in an answer back to the model that wrote it. Called once
+   * per answer that has errors, with `correction(errors)` as the request and
+   * the drawn program. Return the fixed statements as `patch` or `source`;
+   * they merge into the program by name. Return `{}` to keep the answer and
+   * show its errors, for example when the program did not come from a model.
+   */
+  correct?: (
+    request: string,
+    program: string,
+    signal: AbortSignal,
+    errors: OpenUIError[],
+  ) => Reply | Promise<Reply>
   /**
    * Frames are appended, never cleared, so updates do not flicker. When given,
    * this is called before a new request once 150 frames have accumulated, to
@@ -109,14 +123,42 @@ export async function* smooth(
 }
 // Values a model got wrong. The renderer skips them and draws the rest.
 const skipped = new Set(['type-mismatch', 'excess-args', 'null-required', 'missing-required'])
+/** "2 invalid values in Card", or "an error" when the errors are not all skipped values. */
+function problems(errors: { code: string; component?: string }[]) {
+  if (!errors.every((e) => skipped.has(e.code)))
+    return errors.length === 1 ? 'an error' : errors.length + ' errors'
+  const where = [...new Set(errors.map((e) => e.component).filter(Boolean))].slice(0, 2)
+  const count = errors.length === 1 ? 'an invalid value' : errors.length + ' invalid values'
+  return count + (where.length ? ' in ' + where.join(' and ') : '')
+}
 /** One readable line. Skipped values are summarised; anything else is shown as is. */
 function describeErrors(errors: { code: string; message: string; component?: string }[]) {
   // Parser messages go on to list every component. The first clause says it.
   if (!errors.every((e) => skipped.has(e.code)))
     return errors[0].message.split(' — ')[0].replace(/\.?$/, '. /source shows the program.')
-  const where = [...new Set(errors.map((e) => e.component).filter(Boolean))].slice(0, 2)
-  const count = errors.length === 1 ? 'an invalid value' : errors.length + ' invalid values'
-  return `Skipped ${count}${where.length ? ' in ' + where.join(' and ') : ''}. /source shows the program.`
+  return `Skipped ${problems(errors)}. /source shows the program.`
+}
+/**
+ * The request that sends a program's errors back to the model: each error with
+ * the statement it is in, and the signatures of the components involved.
+ */
+export function correction(errors: OpenUIError[]): string {
+  const lines = errors.slice(0, 8).map((e) => {
+    const where = [e.statementId, e.component].filter(Boolean).join(' = ')
+    const text = '- ' + (where ? where + ': ' : '') + e.message.split(' — ')[0]
+    return (text + (e.hint ? ' Hint: ' + e.hint : '')).slice(0, 240)
+  })
+  // The full child unions are long and the model has them already.
+  const signatures = [...new Set(errors.map((e) => e.component))]
+    .filter((name): name is string => !!name && Object.hasOwn(catalog, name))
+    .slice(0, 3)
+    .map((name) => catalog[name].signature.replace(/\((?:\w+(?: \| )?)+\)\[\]/g, '[...]').slice(0, 400))
+  return [
+    'The Console could not use these parts of the current program:',
+    ...lines,
+    ...(signatures.length ? ['Signatures:', ...signatures] : []),
+    "Arguments are positional, so follow each signature's order. Return only the statements you change, each one complete.",
+  ].join('\n')
 }
 /** "name: value" lines for the form a button submitted, so the model sees what was entered. */
 function formValues(name?: string, state?: Record<string, unknown>) {
@@ -734,6 +776,40 @@ export function createConsoleChat(options: ChatOptions) {
     if (waiting) home = waiting.home
     waiting = undefined
   }
+  /**
+   * Send the drawn answer's errors back to the model once and merge the
+   * statements it returns. Keep the first drawing if the fix is worse.
+   * Returns what was fixed, such as "2 invalid values in Card".
+   */
+  async function correct(signal: AbortSignal): Promise<string> {
+    const errors = ui.errors
+    if (!options.correct) return ''
+    const drawn = { source: ui.source, saved: ui.snapshot() }
+    status = `Asking the model to fix ${problems(errors)}…`
+    draw()
+    let text: Reply['source']
+    try {
+      const fix = await options.correct(correction(errors), drawn.source, signal, errors)
+      text = fix.patch ?? fix.source
+      if (text !== undefined && typeof text !== 'string') {
+        let all = ''
+        for await (const chunk of text) {
+          if (signal.aborted) return ''
+          all += chunk
+        }
+        text = all
+      }
+    } catch {
+      return ''
+    }
+    if (signal.aborted || !text?.trim()) return ''
+    ui.patch(text)
+    if (!ui.frame.blocks.length || ui.errors.length > errors.length) {
+      ui.render(drawn.source, drawn.saved)
+      return ''
+    }
+    return ui.errors.length ? '' : problems(errors)
+  }
   /** Ask the model, skipping commands and label matching. `shown` is what the screen quotes. */
   async function send(request: string, shown = request) {
     stop()
@@ -750,7 +826,8 @@ export function createConsoleChat(options: ChatOptions) {
       }
       const answer = await response
       if (current.signal.aborted) return
-      let empty = false
+      let empty = false,
+        fixed = ''
       if (answer.source !== undefined || answer.patch !== undefined) {
         const before = {
           source: ui.source,
@@ -788,6 +865,11 @@ export function createConsoleChat(options: ChatOptions) {
           previousPrompt = before.previousPrompt
         } else {
           remember(before)
+          if (ui.errors.length) {
+            settle()
+            fixed = await correct(current.signal)
+            if (current.signal.aborted) return
+          }
           if (ui.source && !ui.errors.length) {
             history.unshift({ prompt, source: ui.source })
             history.splice(25)
@@ -802,7 +884,7 @@ export function createConsoleChat(options: ChatOptions) {
           ? describeErrors(ui.errors)
           : ui.source && !ui.frame.blocks.length
             ? 'That answer had nothing to show. Try asking again.'
-            : (answer.message ?? '')
+            : [answer.message, fixed && `Fixed ${fixed} on a second pass.`].filter(Boolean).join(' ')
       // Done, so the final screen can offer hint keys.
       if (job === current) job = undefined
       draw()

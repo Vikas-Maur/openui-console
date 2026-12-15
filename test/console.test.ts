@@ -1,7 +1,6 @@
 import { expect, describe, it, vi } from 'vitest'
 import { createConsoleUI } from '../src'
 import { layout } from '../src/layout'
-import { cardOrder } from '../src/stream'
 import { examples } from '../demo/examples'
 
 function setup() {
@@ -508,29 +507,4 @@ it('prints field captions, hints and button symbols in the native console', () =
   // The description is printed once, in the field's text.
   expect(lines.filter((l) => l.includes('Tool calls'))).toHaveLength(1)
   expect(lines.some((l) => l.includes('⌕ Search'))).toBe(true)
-})
-describe('Card argument order', () => {
-  it('reads Stack order on a Card as the direction and gap the model meant', () => {
-    expect(cardOrder('c = Card([a, Stack([b], "row")], "column", "m")')).toBe(
-      'c = Card([a, Stack([b], "row")], "card", "column", "m")',
-    )
-    expect(cardOrder('c = Card([a], "row")\nd = Card([b], "sunk", "row")')).toBe(
-      'c = Card([a], "card", "row")\nd = Card([b], "sunk", "row")',
-    )
-    // Text and other components stay as written.
-    const kept = [
-      't = TextContent("Card([a], \\"row\\")")',
-      'h = CardHeader("Card", "row")',
-      's = Stack([Card([a])], "row")',
-      'c = Card([TextContent("x, y")], "clear")',
-    ].join('\n')
-    expect(cardOrder(kept)).toBe(kept)
-  })
-  it('draws a Card written in Stack order without skipped values', () => {
-    const { ui, out } = setup()
-    ui.render('root = Stack([card])\ncard = Card([header, note], "column", "m")\nheader = CardHeader("Front page")\nnote = TextContent("Hello")')
-    expect(ui.errors).toEqual([])
-    expect(out.warn).not.toHaveBeenCalled()
-    expect(ui.source).toContain('Card([header, note], "column", "m")')
-  })
 })
