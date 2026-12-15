@@ -9,7 +9,7 @@
 | Live demo | https://openui-console.vercel.app (open DevTools on the page) |
 | Repository | https://github.com/Vikas-Maur/openui-console |
 | Install and example | [README](../README.md#install-the-renderer) |
-| Demo recording | [64 seconds, MP4, narrated, captions burned in](../assets/openui-console.mp4) · [thumbnail](../assets/openui-console-thumbnail.png) |
+| Demo recording | [62 seconds, MP4, narrated, captions burned in](../assets/openui-console.mp4) · [thumbnail](../assets/openui-console-thumbnail.png) |
 
 ## What the recording shows
 

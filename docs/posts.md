@@ -2,7 +2,7 @@
 
 Copy for sharing the Burn the Chat entry. Replace `VOTE_LINK` with the entry's leaderboard link once it is submitted. Votes need no sign-in, but votes from a VPN are refused, so say so when you ask.
 
-Upload the video natively on X and LinkedIn: [assets/openui-console.mp4](../assets/openui-console.mp4) (64 s, captions burned in). Use [the thumbnail](../assets/openui-console-thumbnail.png) for YouTube.
+Upload the video natively on X and LinkedIn: [assets/openui-console.mp4](../assets/openui-console.mp4) (62 s, captions burned in). Use [the thumbnail](../assets/openui-console-thumbnail.png) for YouTube.
 
 ## YouTube or Loom
 
@@ -19,7 +19,7 @@ Upload the video natively on X and LinkedIn: [assets/openui-console.mp4](../asse
 > 0:00 This is the DevTools console
 > 0:10 Templates, no-flicker updates, keyboard, live Gemini
 > 0:36 Live data through Monid
-> 0:48 82 components, and how to try it
+> 0:47 82 components, and how to try it
 >
 > Built for Burn the Chat by OpenUI. Renderer track. #BurnTheChat
 
