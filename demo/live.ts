@@ -15,9 +15,8 @@ import { touch } from './touch'
 // into the Console or leaves its request in the Console's composer for the
 // person to finish. Everything after that happens in the Console.
 interface Template {
+  /** For screen readers and the status line. The tile shows only the command. */
   title: string
-  source: string
-  draws: string
   icon: IconNode
   /** Sent as is. */
   prompt?: string
@@ -29,36 +28,14 @@ interface Template {
 const templates: Template[] = [
   {
     title: 'GitHub pull requests',
-    source: 'GitHub search',
-    draws: 'Bar chart by repo · table',
     icon: GitPullRequest,
-    compose: 'Show GitHub pull requests by ',
+    compose: 'PRs by ',
     asks: 'a GitHub handle',
     slot: 'handle',
   },
-  {
-    title: 'Weather this week',
-    source: 'Open-Meteo',
-    draws: 'Line chart · table',
-    icon: CloudSun,
-    compose: 'Show the weather in ',
-    asks: 'a city',
-    slot: 'city',
-  },
-  {
-    title: 'Trending repos today',
-    source: 'GitHub Trending',
-    draws: 'Bar chart · table',
-    icon: TrendingUp,
-    prompt: 'Show trending repos on GitHub today',
-  },
-  {
-    title: 'Top of r/programming',
-    source: 'Reddit',
-    draws: 'Bar chart · table',
-    icon: MessagesSquare,
-    prompt: 'Show the top posts on r/programming today',
-  },
+  { title: 'Weather', icon: CloudSun, compose: 'Weather in ', asks: 'a city', slot: 'city' },
+  { title: 'Trending repos', icon: TrendingUp, prompt: 'Trending repos today' },
+  { title: 'Top of r/programming', icon: MessagesSquare, prompt: 'Top of r/programming today' },
 ]
 
 const section = document.querySelector<HTMLElement>('.live')!
@@ -87,18 +64,15 @@ const keys = () => shortcut.map((key) => `<kbd>${key}</kbd>`).join(' + ')
 for (const template of templates) {
   const tile = element('button', 'template')
   tile.type = 'button'
-  const top = element('span', 'top')
-  top.append(createElement(template.icon), element('b', '', template.title))
-  top.append(element('span', 'source', template.source + ' · Monid'))
+  tile.setAttribute(
+    'aria-label',
+    template.title + (template.compose ? `: type ${template.asks} in the Console` : ': stream it'),
+  )
   const line = element('code', 'line')
   line.append(element('span', 'caret', '›'), template.compose ?? template.prompt!)
   if (template.slot) line.append(element('span', 'slot', template.slot))
   line.append(element('i', 'cursor'))
-  const foot = element('span', 'foot')
-  const cta = element('span', 'cta', template.compose ? 'Type it in the Console' : 'Stream it live')
-  cta.append(createElement(ArrowUpRight))
-  foot.append(element('span', 'draws', template.draws), cta)
-  tile.append(top, line, foot)
+  tile.append(createElement(template.icon), line, createElement(ArrowUpRight))
   tile.addEventListener('click', (event) => {
     event.stopPropagation()
     pick(template)
@@ -160,20 +134,16 @@ function show() {
     tile.classList.toggle('active', template === (composing ?? fetching)?.template)
   }
   const html = fetching
-    ? `Fetching <b>${fetching.template.title}</b> through Monid, which takes about 20 seconds. Then Gemini draws it in the Console.`
+    ? 'Fetching live data, about 20 seconds…'
     : state === 'closed'
-      ? pending
-        ? `Now open the Console: ${keys()}. <b>${pending.template.title}</b> starts there. Already open? Click it again.`
-        : composing
-          ? `Open the Console: ${keys()}. Then type <b>${composing.template.asks}</b> here and press Enter.`
-          : `Open the Console first: ${keys()}. Then pick one.`
+      ? `Open the Console: ${keys()}` + (pending ? ' · already open? Click again' : '')
       : state === 'other'
-        ? 'DevTools is on another panel. Open the <b>Console</b> tab.'
+        ? 'Switch to the <b>Console</b> tab'
         : composing && state !== 'typing'
-          ? `Click anywhere on this page, then type <b>${composing.template.asks}</b> and press Enter.`
+          ? `Click the page, then type ${composing.template.asks}`
           : composing
-            ? `Type <b>${composing.template.asks}</b> and press Enter. It streams in the Console.`
-            : 'The Console is open. Pick one.'
+            ? `Type ${composing.template.asks}, then Enter`
+            : 'Pick one'
   if (note.innerHTML !== html) note.innerHTML = html
   note.dataset.state = state
 }

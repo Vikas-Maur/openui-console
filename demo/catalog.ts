@@ -86,7 +86,7 @@ const sample: Record<string, string> = {
   Steps: steps,
   StepsItem: steps,
   Carousel: 'Carousel([[TextContent("First")],[TextContent("Second")]])',
-  Separator: 'Separator()',
+  Separator: 'Stack([TextContent("Above"),Separator(),TextContent("Below")])',
   TagBlock: 'TagBlock(["OpenUI","Browser"])',
   Tag: 'Tag("Verified")',
   Icon: 'Icon("star")',
