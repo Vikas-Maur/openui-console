@@ -708,6 +708,10 @@ function blocks(
     controls: number[]
     height: (w: number) => number
     make: (w: number, column?: boolean) => JsonML
+    /** A chart can give up this much height at this width so what follows fits beside it. */
+    spare?: (w: number) => number
+    /** Gives up that much more height. A negative amount restores it. */
+    shrink?: (by: number) => void
   }
   const parts: Part[] = []
   const put = (
@@ -1061,7 +1065,12 @@ function blocks(
         // and subtitle above it and the Previous / Next row fit on one page,
         // so its bottom (x labels) is never cut off and its heading stays with it.
         const fit = Number.isFinite(room) ? Math.max(110, room - 146) : wide ? 256 : 360
-        const tall = (w: number) => Math.round(Math.max(110, Math.min(w * ratio, fit)))
+        // Paging can take some of that back, so the headings around it and a
+        // sentence after it share its page instead of spilling onto the next.
+        let cut = 0
+        const full = (w: number) => Math.max(110, Math.min(w * ratio, fit))
+        const tall = (w: number) => Math.round(Math.max(110, full(w) - cut))
+        const least = (w: number) => Math.max(110, Math.min(full(w), 150, full(w) * 0.6))
         put(
           'chart',
           (w) => tall(w) + 16,
@@ -1072,6 +1081,10 @@ function blocks(
             },
             column ? strut(w) : '',
           ],
+          {
+            spare: (w) => Math.max(0, tall(w) - least(w)),
+            shrink: (by) => (cut = by < 0 ? 0 : cut + by),
+          },
         )
       }
     } else if (block.kind === 'image') {
@@ -1207,9 +1220,21 @@ function blocks(
     parts.filter((p) => p.kind !== 'text').length === 1 &&
     parts.some((p) => p.kind === 'chart') &&
     s.frame.more
-  if (!alone && total <= room) {
+  // A little too tall: its charts give up some height before the answer
+  // splits into narrow columns, where they would be smaller still.
+  const spare = parts.reduce((sum, p) => sum + (p.spare?.(width) ?? 0), 0)
+  if (!alone && total > room && total - spare <= room) {
+    let over = total - room
+    for (const p of parts) {
+      const by = Math.min(over, p.spare?.(width) ?? 0)
+      if (by > 0) p.shrink!(by)
+      over -= by
+    }
+  }
+  const fitted = parts.reduce((sum, p) => sum + p.height(width), 0)
+  if (!alone && fitted <= room) {
     for (const p of parts) add(p.make(width))
-    return { page: 0, pages: 1, height: total }
+    return { page: 0, pages: 1, height: fitted }
   }
   // A table wider than half the answer reads badly beside anything, and it
   // cannot shrink in DevTools. Then the answer is one full-width column, the
@@ -1220,11 +1245,21 @@ function blocks(
   // Fill a column to the visible height, then the next, in the order written.
   // A heading never ends a column: it moves to the next.
   const flow = (limit: number) => {
+    for (const p of parts) p.shrink?.(-1)
     const columns: Part[][] = [[]]
     let used = 0
     for (const part of parts) {
-      const h = part.height(across)
+      let h = part.height(across)
       const column = columns.at(-1)!
+      // A chart in this column (or this part, if it is one) gives up room first.
+      const over = used + h - limit
+      const chart =
+        over > 0 ? [...column, part].find((p) => p.spare && p.spare(across) >= over) : undefined
+      if (chart && used) {
+        chart.shrink!(over)
+        used = column.reduce((sum, p) => sum + p.height(across), 0)
+        h = part.height(across)
+      }
       if (used && used + h > limit) {
         const moved: Part[] = []
         while (column.length > 1 && column.at(-1)!.bind) moved.unshift(column.pop()!)

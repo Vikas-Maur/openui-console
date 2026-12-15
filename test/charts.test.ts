@@ -130,7 +130,8 @@ describe('chat chart types', () => {
   for (const [type, props] of Object.entries(SAMPLES)) {
     it(`${type}: plain record`, () => {
       const r = ok(chart(type, props))
-      expect(r.svg).toContain(`>${type}</text>`)
+      // The drawing has no caption; plain text still names the component.
+      expect(r.svg).not.toContain(`>${type}</text>`)
       expect(r.lines[0]).toContain(type)
     })
 

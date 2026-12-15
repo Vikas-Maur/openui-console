@@ -402,6 +402,74 @@ it('sizes a chart by its own proportions and keeps it, its margins and a heading
   expect(style(draw({ frame: frame(plainSvg) }))).toBe('251px, calc(100vh - 190px)')
 })
 
+it('shrinks a chart so its headings and the sentence after it share its page', async () => {
+  const { chart } = await import('../src/charts')
+  const repos = ['horizon', 'llmfit', 'codex', 'argus', 'usque', 'cube', 'gpui', 'nautilus']
+  const svg = chart('HorizontalBarChart', {
+    labels: repos,
+    series: [{ category: 'Stars gained', values: [85, 547, 263, 1902, 138, 17, 321, 41] }],
+  })!.svg
+  const rows = repos.map((r, i) => ({
+    Repo: 'someone-long/' + r + '-repository',
+    Lang: 'Rust',
+    Stars: 1000 * i,
+    Gained: i,
+  }))
+  const frame = {
+    blocks: [
+      { kind: 'text', tone: 'heading', text: 'Trending rust repos on GitHub' },
+      { kind: 'text', tone: 'muted', text: 'GitHub Trending · daily · via Monid' },
+      { kind: 'text', tone: 'heading', text: 'Stars gained today' },
+      { kind: 'chart', svg, lines: [] },
+      { kind: 'text', tone: 'body', text: 'Argus leads today with 1,902 new stars.' },
+      { kind: 'table', rows },
+    ] as Block[],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const first = draw({ frame, height: 470 })
+  const words = first.text(first.answer)
+  expect(words).toContain('Stars gained today')
+  expect(words).toContain('Argus leads today')
+  expect(words).not.toContain('someone-long/horizon')
+  expect(first.cardHeight).toBeLessThanOrEqual(470)
+  // The next page starts with the table rather than a lone sentence.
+  const second = draw({ frame, height: 470, page: 1 })
+  expect(second.text(second.answer)).toContain('someone-long/horizon')
+})
+
+it('shrinks a chart a little rather than split a short answer into narrow columns', async () => {
+  const { chart } = await import('../src/charts')
+  const svg = chart('BarChart', {
+    labels: ['A', 'B', 'C'],
+    series: [{ category: 'Height', values: [828, 679, 632] }],
+  })!.svg
+  const frame = {
+    blocks: [
+      { kind: 'text', tone: 'heading', text: 'The tallest buildings' },
+      { kind: 'text', tone: 'muted', text: 'A quick look at the towers that lead the world' },
+      {
+        kind: 'text',
+        tone: 'body',
+        text: 'Three towers lead the world, each taller than 600 meters. They show how far engineering has pushed the skyline in a few decades.',
+      },
+      { kind: 'text', tone: 'heading', text: 'Height comparison' },
+      { kind: 'text', tone: 'muted', text: 'Measured in meters' },
+      { kind: 'chart', svg, lines: [] },
+    ] as Block[],
+    controls: [],
+    streaming: false,
+    loading: false,
+  }
+  const roomy = draw({ frame })
+  const short = draw({ frame, height: 400 })
+  expect(short.pages).toBe(1)
+  expect(JSON.stringify(short.answer)).not.toContain('margin-left:30px')
+  expect(short.cardHeight).toBeLessThanOrEqual(400)
+  expect(JSON.stringify(roomy.answer)).not.toContain('margin-left:30px')
+})
+
 it('right-aligns numbers in tables, header included', () => {
   const frame = {
     blocks: [

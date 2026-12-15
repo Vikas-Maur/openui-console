@@ -517,7 +517,16 @@ function shell(
   defs = '',
   mark: Mark = 'box',
 ): string {
-  const titleEnd = PAD + len(title) * 7.9
+  // OpenUI's charts carry no caption. The component's name and the default
+  // grouped bars say nothing to a reader, so the drawing keeps only what
+  // changes how to read it: a chosen shape, totals, scales, hidden data.
+  // Plain-text mode still names the component.
+  void title
+  subtitle = subtitle
+    .split(/ · |, /)
+    .filter((part) => part !== 'grouped')
+    .join(' · ')
+  const titleEnd = PAD - 8
   const sub = subtitle ? t(titleEnd + 8, 20, truncate(subtitle, 34), { fill: C.faint }) : ''
   const subEnd = subtitle ? titleEnd + 8 + Math.min(len(subtitle), 34) * CW : titleEnd
   return (
@@ -525,7 +534,6 @@ function shell(
     `font-family="${FONT}" font-size="${FONT_SIZE}">` +
     (defs ? `<defs>${defs}</defs>` : '') +
     `<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="10" fill="${C.bg}" stroke="${C.border}"/>` +
-    t(PAD, 20, title, { fill: C.text, size: 13, weight: 600 }) +
     sub +
     legend(legendItems, subEnd + 14, mark) +
     body +
