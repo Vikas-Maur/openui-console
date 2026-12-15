@@ -235,7 +235,7 @@ it('frames code with its language inside, and pages by its lines', () => {
     streaming: false,
     loading: false,
   }
-  const { answer, pages } = draw({ frame, height: 386 })
+  const { answer, pages } = draw({ frame, height: 415 })
   const json = JSON.stringify(answer)
   expect(json).toContain(
     'background:#181818;border:1px solid #2a2a2a;border-radius:8px;padding:10px 14px',
@@ -249,7 +249,7 @@ it('frames code with its language inside, and pages by its lines', () => {
       b.kind === 'text' ? { ...b, text: b.text.replaceAll('\n', ' ') } : b,
     ),
   }
-  expect(draw({ frame: flat, height: 386 }).pages).toBe(1)
+  expect(draw({ frame: flat, height: 415 }).pages).toBe(1)
 })
 
 it('lays out a row of short cells as one table row', () => {
@@ -393,9 +393,10 @@ it('sizes a chart by its own proportions and keeps it, its margins and a heading
     JSON.stringify(d.answer).match(/padding-top:max\(110px, min\(([^;]*)\)\);background:url/)![1]
   const tallSvg = chart('BarChart', { labels: months, series, height: 400 })!.svg
   const plainSvg = chart('BarChart', { labels: months, series })!.svg
-  // 480×300 in a 635px column is 397px tall: more than a 386px Console has room
-  // for, beside a heading, a subtitle and the Previous / Next row.
-  const known = draw({ frame: frame(tallSvg), height: 386 })
+  // 480×300 in a 635px column is 397px tall: more than a 415px Console has room
+  // for, beside a heading, a subtitle, the Previous / Next row and the line
+  // DevTools gives its source link.
+  const known = draw({ frame: frame(tallSvg), height: 415 })
   expect(style(known)).toBe('397px, 170px, calc(100vh - 190px)')
   expect(known.pages).toBe(1)
   expect(style(draw({ frame: frame(tallSvg) }))).toBe('397px, calc(100vh - 190px)')
@@ -433,7 +434,8 @@ it('shrinks a chart so its headings and the sentence after it share its page', a
   expect(words).toContain('Stars gained today')
   expect(words).toContain('Argus leads today')
   expect(words).not.toContain('someone-long/horizon')
-  expect(first.cardHeight).toBeLessThanOrEqual(470)
+  // The card, the line DevTools gives its source link and the prompt line fit.
+  expect(first.cardHeight + 29 + 20).toBeLessThanOrEqual(470)
   // The next page starts with the table rather than a lone sentence.
   const second = draw({ frame, height: 470, page: 1 })
   expect(second.text(second.answer)).toContain('someone-long/horizon')
@@ -466,7 +468,7 @@ it('shrinks a chart a little rather than split a short answer into narrow column
   const short = draw({ frame, height: 400 })
   expect(short.pages).toBe(1)
   expect(JSON.stringify(short.answer)).not.toContain('margin-left:30px')
-  expect(short.cardHeight).toBeLessThanOrEqual(400)
+  expect(short.cardHeight + 29 + 20).toBeLessThanOrEqual(400)
   expect(JSON.stringify(roomy.answer)).not.toContain('margin-left:30px')
 })
 
@@ -570,8 +572,8 @@ it('counts hint lines in the height, so fields with long hints page', () => {
     `CheckBoxGroup("g${n}", [${[1, 2, 3].map((i) => `CheckBoxItem("Item ${i}", "${detail}", "i${i}")`).join(', ')}])`
   const frame = (detail: string) =>
     formFrame(`root = Stack([${Array.from({ length: 6 }, (_, n) => group(n, detail)).join(', ')}])`)
-  expect(draw({ frame: frame(''), height: 386 }).pages).toBe(1)
-  expect(draw({ frame: frame('a short description'), height: 386 }).pages).toBeGreaterThan(1)
+  expect(draw({ frame: frame(''), height: 415 }).pages).toBe(1)
+  expect(draw({ frame: frame('a short description'), height: 415 }).pages).toBeGreaterThan(1)
 })
 
 it('holds the answer side with grey bars until a reply draws its first line', () => {

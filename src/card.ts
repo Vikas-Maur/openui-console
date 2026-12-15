@@ -278,10 +278,12 @@ function textNode(block: TextBlock, prefix: string, style: string, w: number): J
 function textHeight(block: TextBlock, w: number) {
   const big = block.tone === 'heading' || block.tone === 'metric'
   const chips = block.runs?.some((r) => r.chip)
+  // A heading is 23px type on 1.45 lines with 6px of padding.
+  const pad = block.tone === 'heading' && !chips ? 6 : 0
   const line = chips
     ? 28
     : big
-      ? 34
+      ? 33.4
       : block.tone === 'subheading'
         ? 29
         : block.tone === 'strong'
@@ -290,7 +292,7 @@ function textHeight(block: TextBlock, w: number) {
             ? 21
             : 22
   const char = big ? 13 : block.tone === 'muted' ? 7.4 : 8.2
-  return line * Math.max(1, Math.ceil((block.text.length * char) / Math.max(120, w)))
+  return Math.round(pad + line * Math.max(1, Math.ceil((block.text.length * char) / Math.max(120, w))))
 }
 
 export function card(s: CardScreen, on: CardActions): { view: object } & Paging {
@@ -424,9 +426,11 @@ export function card(s: CardScreen, on: CardActions): { view: object } & Paging 
     29,
   )
   const content = wide ? toMain : (...items: JsonML[]) => middle.push(...items)
-  // Leave room for the panel's padding and the Console's own prompt line.
-  // Only the Console decides, so typing or a status line never re-pages the answer.
-  const room = s.height ? s.height - 70 : Infinity
+  // Leave room for the panel's padding, the Console's own prompt line and,
+  // above a card as wide as the Console, the line DevTools gives its source
+  // link (about 29px). Only the Console decides, so typing or a status line
+  // never re-pages the answer.
+  const room = s.height ? s.height - 70 - (wide ? 29 : 0) : Infinity
   let paging: Paging = { page: 0, pages: 1, height: 0 }
   if (s.items) paging.height = items(s, on, content, mainWidth)
   else paging = blocks(s, on, content, wide, mainWidth, room)
