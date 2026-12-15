@@ -1,4 +1,4 @@
-import { ArrowUpRight, Copy, createElement } from 'lucide'
+import { ArrowUpRight, Copy, createElement, Flame } from 'lucide'
 import { version } from '../package.json'
 import { knot } from './knot'
 import './style.css'
@@ -9,7 +9,8 @@ import './gallery'
 const install = document.querySelector('button')!
 const label = install.querySelector('span')!
 install.querySelector('i')!.replaceWith(createElement(Copy))
-document.querySelector('a i')!.replaceWith(createElement(ArrowUpRight))
+document.querySelector('.vote b')!.replaceWith(createElement(Flame))
+for (const icon of document.querySelectorAll('nav a i')) icon.replaceWith(createElement(ArrowUpRight))
 const command = `npm install https://github.com/Vikas-Maur/openui-console/releases/download/v${version}/openui-console-${version}.tgz`
 install.title = command
 let timer = 0

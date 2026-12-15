@@ -50,9 +50,17 @@ try {
     process.platform === 'darwin' ? ['⌥ Option', '⌘ Cmd', 'J'] : ['Ctrl', 'Shift', 'J'],
   )
   assert.equal(
-    await page.locator('a').getAttribute('href'),
+    await page.locator('nav a:not(.vote)').getAttribute('href'),
     'https://github.com/Vikas-Maur/openui-console',
   )
+  // Every vote link goes to the entry on the leaderboard.
+  for (const href of await page
+    .locator('a[href*="burnthechat.com"]')
+    .evaluateAll((links) => links.map((a) => a.href)))
+    assert.match(
+      href,
+      /^https:\/\/www\.burnthechat\.com\/leaderboard\/\?project=5e04e110-9ce6-416a-bb10-d0101e15d117&/,
+    )
   for (const [width, height] of [
     [1440, 940],
     [320, 568],
@@ -99,9 +107,7 @@ try {
   await page.waitForFunction(() => window.ui.frame.streaming)
   await key('Escape')
   // Stopping returns to the screen the request replaced, filter and all.
-  await page.waitForFunction(
-    () => window.ui.source.includes('LineChart') && !window.ui.frame.streaming,
-  )
+  await page.waitForFunction(() => window.ui.source.includes('LineChart') && !window.ui.frame.streaming)
   assert.equal(await page.evaluate(() => window.ui.state.$pro), true)
   await send('book a workshop')
   await ready('submit')

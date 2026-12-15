@@ -214,6 +214,14 @@ kbd {
   a svg:last-child {
     display: none;
   }
+  /* Voters often arrive on a phone. Keep the word. */
+  a.vote span {
+    display: inline;
+  }
+  .brand,
+  nav button {
+    white-space: nowrap;
+  }
   button {
     padding: 6px 9px;
     font-size: 11px;
@@ -224,6 +232,12 @@ kbd {
   }
   .brand {
     font-size: 16px;
+  }
+}
+/* No one installs from a phone. Give the brand and the vote link the room. */
+@media (max-width: 430px) {
+  #install {
+    display: none;
   }
 }
 @media (max-height: 460px) and (min-aspect-ratio: 1/1) {
@@ -499,6 +513,17 @@ kbd {
   color: #a8a8a8;
   font-size: clamp(14px, 1.05vw, 18px);
   line-height: 1.5;
+}
+.demo .ask {
+  margin: 18px 0 0;
+  color: #a8a8a8;
+  font-size: clamp(14px, 1.05vw, 18px);
+}
+.demo .ask a {
+  display: inline;
+  color: #f6f6f6;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .demo video {
   display: block;

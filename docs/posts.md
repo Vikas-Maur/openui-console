@@ -1,6 +1,6 @@
 # Launch posts
 
-Copy for sharing the Burn the Chat entry. Replace `VOTE_LINK` with the entry's leaderboard link once it is submitted. Votes need no sign-in, but votes from a VPN are refused, so say so when you ask.
+Copy for sharing the Burn the Chat entry. Votes need no sign-in, but votes from a VPN are refused, so say so when you ask.
 
 Upload the video natively on X and LinkedIn: [assets/openui-console.mp4](../assets/openui-console.mp4) (62 s, captions burned in). Use [the thumbnail](../assets/openui-console-thumbnail.png) for YouTube.
 
@@ -14,7 +14,7 @@ Upload the video natively on X and LinkedIn: [assets/openui-console.mp4](../asse
 >
 > Try it: https://openui-console.vercel.app (open DevTools on the page)
 > Code: https://github.com/Vikas-Maur/openui-console
-> Vote: VOTE_LINK
+> Vote: https://www.burnthechat.com/leaderboard/?project=5e04e110-9ce6-416a-bb10-d0101e15d117&utm_source=x&utm_medium=social&utm_campaign=burn_the_chat&utm_content=5e04e110-9ce6-416a-bb10-d0101e15d117&entry=c593a0dd76f34166bfc6dd2de6ac9675
 >
 > 0:00 This is the DevTools console
 > 0:10 Templates, no-flicker updates, keyboard, live Gemini
@@ -51,7 +51,7 @@ Post the video natively with the first post. Keep links in the replies, where th
 
 **Reply 3:**
 
-> If you like it, one tap to vote, no sign-in: VOTE_LINK
+> If you like it, one tap to vote, no sign-in: https://www.burnthechat.com/leaderboard/?project=5e04e110-9ce6-416a-bb10-d0101e15d117&utm_source=x&utm_medium=social&utm_campaign=burn_the_chat&utm_content=5e04e110-9ce6-416a-bb10-d0101e15d117&entry=c593a0dd76f34166bfc6dd2de6ac9675
 
 ## LinkedIn
 
@@ -66,7 +66,7 @@ Type `@OpenUI` and pick the showcase page (linkedin.com/showcase/openui-com) so 
 > Try it (open DevTools on the page): https://openui-console.vercel.app
 > Code: https://github.com/Vikas-Maur/openui-console
 >
-> If you like it, an upvote takes one click, no sign-in: VOTE_LINK
+> If you like it, an upvote takes one click, no sign-in: https://www.burnthechat.com/leaderboard/?project=5e04e110-9ce6-416a-bb10-d0101e15d117&utm_source=x&utm_medium=social&utm_campaign=burn_the_chat&utm_content=5e04e110-9ce6-416a-bb10-d0101e15d117&entry=c593a0dd76f34166bfc6dd2de6ac9675
 >
 > #BurnTheChat @OpenUI
 
@@ -103,7 +103,7 @@ Frame it as a curiosity. Do not ask for votes there.
 
 Post in the showcase or buildathon channel (discord.com/invite/Pbv5PsqUSv), with the video attached.
 
-> OpenUI Console: OpenUI Lang rendered inside the Chrome DevTools Console 🔥 Renderer track. 59/59 spec cases, all 82 components, live Gemini streaming and Monid data. Demo: https://openui-console.vercel.app · Code: https://github.com/Vikas-Maur/openui-console · Vote: VOTE_LINK
+> OpenUI Console: OpenUI Lang rendered inside the Chrome DevTools Console 🔥 Renderer track. 59/59 spec cases, all 82 components, live Gemini streaming and Monid data. Demo: https://openui-console.vercel.app · Code: https://github.com/Vikas-Maur/openui-console · Vote: https://www.burnthechat.com/leaderboard/?project=5e04e110-9ce6-416a-bb10-d0101e15d117&utm_source=x&utm_medium=social&utm_campaign=burn_the_chat&utm_content=5e04e110-9ce6-416a-bb10-d0101e15d117&entry=c593a0dd76f34166bfc6dd2de6ac9675
 
 ## dev.to
 
