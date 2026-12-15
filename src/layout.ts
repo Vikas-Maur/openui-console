@@ -1,6 +1,6 @@
 import { isElementNode, isReactiveAssign, type ElementNode } from '@openuidev/lang-core'
 import type { RendererView } from '@openuidev/lang-core/runtime'
-import { chart } from './charts'
+import { chart, stretches } from './charts'
 import { caption as fieldCaption, field, type Field } from './fields'
 
 export type Tone =
@@ -73,7 +73,13 @@ export type Block =
       }
     | { kind: 'table'; rows: Record<string, string | number>[] }
     | { kind: 'image'; url: string; alt: string }
-    | { kind: 'chart'; svg: string; lines: string[] }
+    | {
+        kind: 'chart'
+        svg: string
+        lines: string[]
+        /** The same chart drawn wider, for a column wider than it is tall. */
+        redraw?: (width: number) => string | undefined
+      }
     /** `mark` replaces the ✓ of a selected control, e.g. ● for the open tab. */
     | ({
         kind: 'control'
@@ -613,7 +619,15 @@ export function layout(
     }
     if (type.endsWith('Chart')) {
       const picture = chart(type, p)
-      if (picture) blocks.push({ kind: 'chart', ...picture })
+      if (picture) {
+        const block: Block = { kind: 'chart', ...picture }
+        // Not enumerable, so equal programs still give equal frames.
+        if (stretches(type))
+          Object.defineProperty(block, 'redraw', {
+            value: (width: number) => chart(type, p, width)?.svg,
+          })
+        blocks.push(block)
+      }
       return
     }
     switch (type) {

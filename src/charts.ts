@@ -54,7 +54,8 @@ export function svgDataUrl(svg: string): string {
 
 export const CHART_WIDTH = 480
 export const CHART_HEIGHT = 190
-const W = CHART_WIDTH
+/** Drawing width. Most charts use CHART_WIDTH; `chart()` widens some to fill a column. */
+let W = CHART_WIDTH
 /** Drawing height. Most charts use CHART_HEIGHT; `chart()` sets it per call and restores it. */
 let H = CHART_HEIGHT
 const PAD = 14
@@ -653,11 +654,16 @@ function xAxisNumeric(s: Scale, fr: Frame, X: (v: number) => number): string {
   return out
 }
 
+/** Label characters for a drawing as wide as this one, from those at the usual width. */
+function room(chars: number): number {
+  return Math.min(LIMITS.label - 4, Math.round((chars * W) / CHART_WIDTH))
+}
+
 function xCategoryLabels(labels: string[], xs: number[], fr: Frame): string {
   const n = labels.length
   if (!n) return ''
   const step = n > 1 ? Math.abs(xs[1]! - xs[0]!) : fr.x1 - fr.x0
-  const want = Math.min(Math.max(...labels.map(len)), 12)
+  const want = Math.min(Math.max(...labels.map(len)), room(12))
   const fit = (stride: number): number => Math.floor((step * stride - 4) / CW)
   let stride = 1
   while (stride < n && fit(stride) < Math.min(want, 4)) stride++
@@ -1021,7 +1027,7 @@ function renderHBar(title: string, p: Rec, cd: CatData, variant: string): ChartR
     if (stacked) [min, max] = [Math.min(min, neg), Math.max(max, pos)]
   }
   const sc = niceScale(min, max)
-  const labels = cd.labels.slice(0, rows).map((l) => truncate(l, 14))
+  const labels = cd.labels.slice(0, rows).map((l) => truncate(l, room(14)))
   const lw = Math.max(...labels.map(len)) * CW + 10
   const single = S === 1
   const fr: Frame = {
@@ -1705,7 +1711,12 @@ function render(type: ChartType, p: Rec): ChartRender | undefined {
  * @param props Props record, an ElementNode `{typeName, props}`, or positional args array.
  * @returns `{svg, lines}`, or `undefined` for unknown types / no drawable data yet.
  */
-export function chart(type: string, props: Record<string, any>): ChartRender | undefined {
+export function chart(
+  type: string,
+  props: Record<string, any>,
+  /** Draw wider than usual to fill a column. Only charts drawn along an axis stretch. */
+  width?: number,
+): ChartRender | undefined {
   try {
     let ct = canonical(type)
     let p: Rec = {}
@@ -1719,6 +1730,7 @@ export function chart(type: string, props: Record<string, any>): ChartRender | u
       const keys = POSITIONAL[ct] ?? []
       p = Object.fromEntries(keys.map((k, i) => [k, raw[i]]))
     }
+    if (width && STRETCH.has(ct)) W = Math.round(clamp(width, CHART_WIDTH, CHART_WIDTH * 2.5))
     const out = render(ct, p)
     if (!out || out.svg.length > MAX_SVG) return undefined
     return out
@@ -1726,7 +1738,23 @@ export function chart(type: string, props: Record<string, any>): ChartRender | u
     return undefined
   } finally {
     H = CHART_HEIGHT
+    W = CHART_WIDTH
   }
+}
+
+/** Charts whose drawing spreads along an axis, so a wider one reads as well. */
+const STRETCH = new Set<string>([
+  'BarChart',
+  'LineChart',
+  'AreaChart',
+  'HorizontalBarChart',
+  'ScatterChart',
+])
+
+/** Whether `chart()` can draw this type wider than usual. */
+export function stretches(type: string): boolean {
+  const ct = canonical(type)
+  return !!ct && STRETCH.has(ct)
 }
 
 /** The size a chart's SVG is drawn at, read from its root element. */

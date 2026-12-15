@@ -1,5 +1,6 @@
 // Each example is a runnable OpenUI program. Child-only components appear
 // inside a parent, so tests exercise their actual contribution to output.
+import { dawn } from './dawn'
 const series = '["Mon","Tue","Wed"],[Series("Visits",[12,19,16]),Series("Orders",[8,11,14])]'
 const slices = '["Direct","Search","Social"],[45,33,22]'
 const scatter = 'ScatterChart([ScatterSeries("Time",[Point(1,5),Point(3,8),Point(5,4)])])'
@@ -33,9 +34,9 @@ const sample: Record<string, string> = {
   MarkDownRenderer: 'MarkDownRenderer("# Note\\nAn **important** update")',
   Callout: 'Callout("success","Saved","Your draft is ready.")',
   TextCallout: 'TextCallout("info","Tip","Open the console.")',
-  Image: 'Image("Daybreak","https://example.org/dawn.jpg")',
-  ImageBlock: 'ImageBlock("https://example.org/dawn.jpg","Daybreak")',
-  ImageGallery: 'ImageGallery([{src:"https://example.org/dawn.jpg",alt:"Dawn"}])',
+  Image: `Image("Daybreak","${dawn}")`,
+  ImageBlock: `ImageBlock("${dawn}","Daybreak")`,
+  ImageGallery: `ImageGallery([{src:"${dawn}",alt:"Dawn"}])`,
   CodeBlock: 'CodeBlock("js","console.table(rows)")',
   InlineHeader: 'InlineHeader("Orders","This month")',
   Table: table,
@@ -95,8 +96,8 @@ const sample: Record<string, string> = {
   Text: 'Text("text","Regular")',
   BoldText: 'BoldText("text","Bold")',
   IconText: 'IconText(Icon("sun"),"info","m","Sunny")',
-  ImageText: 'ImageText("https://example.org/dawn.jpg","Dawn","Daybreak")',
-  ImageTextLarge: 'ImageTextLarge("https://example.org/dawn.jpg","Dawn","Daybreak")',
+  ImageText: `ImageText("${dawn}","Dawn","Daybreak")`,
+  ImageTextLarge: `ImageTextLarge("${dawn}","Dawn","Daybreak")`,
   MetricIndicatorInline: 'MetricIndicatorInline("$210","orders",{direction:"up",value:8})',
   MetricIndicatorWithStrikethrough: 'MetricIndicatorWithStrikethrough("$19","sale","$25")',
   SnippetCardBlock: snippets,

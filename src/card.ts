@@ -226,6 +226,18 @@ const localImage = /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i
 // A tag: an outline, or a filled chip for danger. The variant's mark leads its text.
 const chipLook = (variant: ChipVariant) =>
   `${variant === 'danger' ? `background:${white};color:${ink};border:1px solid ${white}` : `border:1px solid ${variant === 'neutral' ? '#5c5c5c' : '#a0a0a0'}`};border-radius:6px;padding:1px 8px;font:550 13px ${sans};white-space:nowrap`
+/** An image fitted into its own box, with its caption under it rather than over it. */
+const picture = (url: string, alt: string, tall: number): JsonML => [
+  'div',
+  { style: `color:${muted};font-size:14px` },
+  [
+    'div',
+    {
+      style: `padding-top:${tall}px;margin-bottom:4px;background:url("${url}") left top / contain no-repeat`,
+    },
+  ],
+  alt,
+]
 /** One styled stretch of a line. */
 function run(r: Run, i: number): JsonML {
   const space = i ? 'margin-left:8px;' : ''
@@ -436,10 +448,14 @@ export function card(s: CardScreen, on: CardActions): { view: object } & Paging 
   else paging = blocks(s, on, content, wide, mainWidth, room)
   if (s.frame.streaming && !s.frame.blocks.length && !s.items) paging.height += waiting(content)
   if (!wide) panel.push(...top, ...middle, ...bottom)
-  else panel.push(...columns(sideWidth, top, topHeight, bottom, bottomHeight, main))
-  // The whole card: its padding and border, and the taller of its columns.
+  // An answer with pages fills the Console's room, so every page is the same
+  // height whatever its content measures, and turning one does not move the
+  // card in a Console that keeps its bottom in view.
   const sides = topHeight + bottomHeight
-  const height = 34 + (wide ? Math.max(sides, paging.height) : sides + paging.height)
+  const post = wide && paging.pages > 1 && Number.isFinite(room) ? Math.max(sides, room) : sides
+  if (wide) panel.push(...columns(sideWidth, top, topHeight, bottom, bottomHeight, main, post))
+  // The whole card: its padding and border, and the taller of its columns.
+  const height = 34 + (wide ? Math.max(post, paging.height) : sides + paging.height)
   return { view: formattable(panel), ...paging, height }
 }
 
@@ -523,6 +539,8 @@ function columns(
   bottom: JsonML[],
   bottomHeight: number,
   main: JsonML[],
+  /** The least height of the row, at least the conversation's. */
+  post = topHeight + bottomHeight,
 ): JsonML[] {
   const side = `margin-right:calc(100% - ${sideWidth}px)`
   return [
@@ -532,7 +550,7 @@ function columns(
       {
         style: `white-space:nowrap;margin-left:${sideWidth + 36}px;padding-left:30px;border-left:1px solid ${edge}`,
       },
-      inline(['div', { style: `padding-top:${Math.max(0, topHeight + bottomHeight - 1)}px` }]),
+      inline(['div', { style: `padding-top:${Math.max(0, post - 1)}px` }]),
       inline(fill, ...main),
     ],
     ['div', { style: `${side};margin-top:-${bottomHeight}px` }, ...bottom],
@@ -832,13 +850,7 @@ function blocks(
     if (block.kind === 'image') {
       const h = Math.round(Math.min(150, w * 0.6))
       return {
-        node: [
-          'div',
-          {
-            style: `padding-top:${h}px;background:url("${block.url}") left top / contain no-repeat;color:${muted};font-size:14px`,
-          },
-          block.alt,
-        ],
+        node: picture(block.url, block.alt, h),
         height: h + 26,
       }
     }
@@ -1068,37 +1080,49 @@ function blocks(
         // With a known visible height, the whole chart, its margins, a heading
         // and subtitle above it and the Previous / Next row fit on one page,
         // so its bottom (x labels) is never cut off and its heading stays with it.
-        const fit = Number.isFinite(room) ? Math.max(110, room - 146) : wide ? 256 : 360
+        // It takes at most about half the Console, so the table or buttons that
+        // stream in after it fit beside it without the chart changing size.
+        const fit = Number.isFinite(room)
+          ? Math.max(110, Math.min(room - 146, Math.round(room * 0.55)))
+          : wide
+            ? 256
+            : 360
         // Paging can take some of that back, so the headings around it and a
         // sentence after it share its page instead of spilling onto the next.
         let cut = 0
         const full = (w: number) => Math.max(110, Math.min(w * ratio, fit))
         const tall = (w: number) => Math.round(Math.max(110, full(w) - cut))
-        const least = (w: number) => Math.max(110, Math.min(full(w), 150, full(w) * 0.6))
+        const least = (w: number) => Math.round(Math.max(110, Math.min(full(w), 150, full(w) * 0.6)))
         put(
           'chart',
           (w) => tall(w) + 16,
-          (w, column) => [
-            'div',
-            {
-              style: `margin:8px 0;padding-top:max(110px, min(${Math.round(w * ratio)}px, ${Number.isFinite(room) ? `${tall(w)}px, ` : ''}${cap}));background:url("${svgDataUrl(block.svg)}") center / contain no-repeat`,
-            },
-            column ? strut(w) : '',
-          ],
+          (w, column) => {
+            // Shorter than its proportions: drawn wider, so it fills its column
+            // instead of shrinking to the middle of it.
+            const h = tall(w)
+            const svg =
+              Number.isFinite(room) && block.redraw && w * ratio > h * 1.08
+                ? (block.redraw(Math.round((w * size.height) / h)) ?? block.svg)
+                : block.svg
+            return [
+              'div',
+              {
+                style: `margin:8px 0;padding-top:max(110px, min(${Math.round(w * ratio)}px, ${Number.isFinite(room) ? `${h}px, ` : ''}${cap}));background:url("${svgDataUrl(svg)}") center / contain no-repeat`,
+              },
+              column ? strut(w) : '',
+            ]
+          },
           {
+            // A chart in half a column is too small to read: the answer goes
+            // full width and pages instead.
+            needs: block.redraw ? width : undefined,
             spare: (w) => Math.max(0, tall(w) - least(w)),
             shrink: (by) => (cut = by < 0 ? 0 : cut + by),
           },
         )
       }
     } else if (block.kind === 'image') {
-      put('image', 176, [
-        'div',
-        {
-          style: `padding-top:150px;background:url("${block.url}") left top / contain no-repeat;color:${muted};font-size:14px`,
-        },
-        block.alt,
-      ])
+      put('image', 176, picture(block.url, block.alt, 150))
     } else if (block.kind === 'table' && block.rows.length) {
       const columns = Object.keys(block.rows[0])
       const rows = block.rows

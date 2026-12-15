@@ -449,3 +449,63 @@ kbd {
     display: none;
   }
 }
+
+/* A phone or tablet: no DevTools, so the demo instead of a shortcut. */
+.touch .keys {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+.touch .keys small {
+  max-width: 34ch;
+  color: #8b8b8b;
+  font:
+    400 14px/1.45 Inter,
+    sans-serif;
+}
+.watch {
+  padding: 13px 22px;
+  border-radius: 12px;
+  background: #f6f6f6;
+  color: #0a0a0a;
+  font-weight: 600;
+  font-size: 16px;
+}
+.watch::before {
+  content: '▶';
+  font-size: 12px;
+}
+@media (max-aspect-ratio: 1/1) {
+  .touch .keys {
+    align-items: center;
+    text-align: center;
+  }
+}
+
+/* The one-minute demo, between the hero and the gallery. */
+.demo {
+  padding-top: clamp(56px, 9svh, 120px);
+  scroll-margin-top: 16px;
+}
+.demo h2 {
+  margin: 0;
+  font-size: clamp(30px, 3.6vw, 64px);
+  font-weight: 480;
+  letter-spacing: -0.06em;
+}
+.demo > p {
+  max-width: 62ch;
+  margin: 14px 0 28px;
+  color: #a8a8a8;
+  font-size: clamp(14px, 1.05vw, 18px);
+  line-height: 1.5;
+}
+.demo video {
+  display: block;
+  width: 100%;
+  max-width: 1280px;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border: 1px solid #2a2a2a;
+  border-radius: 14px;
+}

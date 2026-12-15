@@ -472,6 +472,48 @@ it('shrinks a chart a little rather than split a short answer into narrow column
   expect(JSON.stringify(roomy.answer)).not.toContain('margin-left:30px')
 })
 
+it('draws a short chart wider so it fills its column, and keeps it out of half columns', () => {
+  const n = Array.from({ length: 9 }, (_, i) => i)
+  const col = (name: string, values: unknown[]) => `Col("${name}",${JSON.stringify(values)})`
+  const frame = program(
+    `root = Card([CardHeader("Trending rust repos", "via Monid"), chart, note, table])
+chart = HorizontalBarChart(["horizon","llmfit","codex","argus"], [Series("Stars gained",[85,547,263,1902])])
+note = TextContent("Argus leads today with 1,902 new stars.")
+table = Table([${col(
+      'Repo',
+      n.map((i) => 'someone/repository-' + i),
+    )},${col(
+      'Lang',
+      n.map(() => 'Rust'),
+    )},${col(
+      'Stars',
+      n.map((i) => 1000 * i),
+    )},${col(
+      'Gained',
+      n.map((i) => 10 * i),
+    )}])`,
+  )
+  expect(frame.blocks.map((b) => b.kind)).toContain('table')
+  expect(frame.blocks.some((b) => b.kind === 'chart')).toBe(true)
+  const first = draw({ frame, height: 506 })
+  expect(first.pages).toBe(2)
+  // At this height the usual 480-wide drawing would leave the sides of its column empty.
+  const url = JSON.stringify(first.answer).match(/data:image\/svg\+xml;base64,([\w+/=]+)/)![1]
+  const width = Number(
+    Buffer.from(url, 'base64')
+      .toString()
+      .match(/^<svg[^>]* width="(\d+)"/)![1],
+  )
+  expect(width).toBeGreaterThan(520)
+  // Full width, one column a page: never beside something in half the answer.
+  expect(JSON.stringify(first.answer)).not.toContain('margin-left:30px')
+  // Every page fills the same room, so turning one does not move the card.
+  const second = draw({ frame, height: 506, page: 1 })
+  expect(second.text(second.answer)).toContain('someone/repository-8')
+  expect(second.cardHeight).toBe(first.cardHeight)
+  expect(first.cardHeight + 29 + 20).toBeLessThanOrEqual(506)
+})
+
 it('right-aligns numbers in tables, header included', () => {
   const frame = {
     blocks: [

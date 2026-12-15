@@ -5,6 +5,7 @@ import {
   CHART_TYPES,
   fmt,
   sparkline,
+  stretches,
   svgDataUrl,
   type ChartRender,
 } from '../src/charts'
@@ -572,5 +573,30 @@ describe('helpers', () => {
     const url = svgDataUrl(chart('PieChart', SAMPLES.PieChart!)!.svg)
     expect(url.startsWith('data:image/svg+xml;base64,PHN2Zy')).toBe(true)
     expect(url).not.toMatch(/["\s]/)
+  })
+})
+
+describe('wider drawings', () => {
+  const labels = ['Burj Khalifa', 'Merdeka 118', 'Shanghai Tower']
+  const series = [{ category: 'Height', values: [828, 679, 632] }]
+  it('draws axis charts wider on request, with room for longer labels', () => {
+    const usual = chart('HorizontalBarChart', { labels: labels.map((l) => l + ' Complex'), series })!
+    const wide = chart(
+      'HorizontalBarChart',
+      { labels: labels.map((l) => l + ' Complex'), series },
+      1000,
+    )!
+    expect(chartSize(usual.svg)).toEqual({ width: 480, height: chartSize(usual.svg).height })
+    expect(chartSize(wide.svg).width).toBe(1000)
+    expect(usual.svg).not.toContain('Burj Khalifa Complex')
+    expect(wide.svg).toContain('Burj Khalifa Complex')
+    // The next chart is back to the usual width.
+    expect(chartSize(chart('BarChart', { labels, series })!.svg).width).toBe(480)
+  })
+  it('keeps round charts at their own proportions', () => {
+    const pie = chart('PieChart', SAMPLES.PieChart!, 1000)
+    expect(pie && chartSize(pie.svg).width).toBe(480)
+    expect(stretches('PieChart')).toBe(false)
+    expect(stretches('LineChart')).toBe(true)
   })
 })

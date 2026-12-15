@@ -33,7 +33,8 @@ it('appends one full-height screen per update without clearing or prompting', as
   expect(log.mock.calls[1][1]).toMatch(/^padding-top:max\(0px, calc\(50vh - min\(/)
   expect(log.mock.calls[1][1]).toContain('center bottom / contain')
   expect(svg()).toContain('Lite 13')
-  expect(svg()).toContain('Enable custom formatters')
+  // DevTools may just be closed, so the picture does not yet ask to turn formatters on.
+  expect(svg()).not.toContain('Enable custom formatters')
   expect(svg()).toContain('<image')
   await ui.ask('only 16 GB')
   expect(svg()).not.toContain('Lite 13')
@@ -43,6 +44,8 @@ it('appends one full-height screen per update without clearing or prompting', as
   expect(ui.state.$pro).toBe(true)
   ui.start()
   await ui.key('ArrowDown')
+  // Someone is using the picture: now it says how to make it clickable.
+  expect(svg()).toContain('Enable custom formatters')
   for (const c of 'abc') ui.insert(c)
   const before = log.mock.calls.length
   ui.pause()

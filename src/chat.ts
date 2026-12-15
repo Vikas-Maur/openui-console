@@ -158,6 +158,11 @@ export function createConsoleChat(options: ChatOptions) {
   let clickable: boolean | undefined =
     options.clickable === false || !registerFormatter() ? false : undefined
   const canClick = clickable !== false
+  // Chrome only formats while DevTools is open, so an unformatted card is no
+  // proof the setting is off. The picture says how to turn it on once DevTools
+  // is known to be open: someone is using the picture, or it stayed unformatted
+  // after DevTools opened.
+  let hinted = false
   let probe = true,
     logging = false,
     frames = 0
@@ -383,7 +388,7 @@ export function createConsoleChat(options: ChatOptions) {
       hints: hints(),
       pendingHint,
     }
-    const picture = screen({ ...state, clickHint: canClick && clickable !== true })
+    const picture = screen({ ...state, clickHint: canClick && clickable === false && hinted })
     // The clickable card has its own pages. It sets them once it is drawn.
     if (clickable !== true) {
       page = picture.index
@@ -843,6 +848,8 @@ export function createConsoleChat(options: ChatOptions) {
     draw()
   }
   async function key(key: string, shift = false) {
+    // Someone driving the picture with keys can see it, so DevTools is open.
+    if (active && clickable === false) hinted = true
     if (!active) return
     if (sourceView && !['PageDown', 'PageUp', 'Escape'].includes(key)) return
     if (job || ui.frame.streaming) {
@@ -944,13 +951,14 @@ export function createConsoleChat(options: ChatOptions) {
   function recheck() {
     if (!canClick || clickable !== false) return
     rechecks.forEach(clearTimeout)
-    const attempt = () => {
+    const attempt = (last = false) => {
       if (clickable !== false) return
       probe = true
+      if (last) hinted = true
       draw(true)
     }
     attempt()
-    rechecks = [300, 1000, 2500, 5000, 9000].map((ms) => setTimeout(attempt, ms))
+    rechecks = [300, 1000, 2500, 5000, 9000].map((ms) => setTimeout(() => attempt(ms === 9000), ms))
   }
   function start() {
     active = true
