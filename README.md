@@ -75,7 +75,7 @@ On the hosted demo, some requests fetch real public data through [Monid](https:/
 | `my GitHub PRs`, `merged PRs by torvalds` | `anyapi /github.search_issues` (GitHub search `author:<user> is:pr`) | $0.0024 |
 | `trending rust repos this week` | `anyapi /github.trending_repositories` | $0.0012 |
 | `Hacker News`, `show HN` | `litescrape /hackernews/stories` | $0.00015 |
-| `crypto prices`, `bitcoin vs ethereum in eur` | `crawl4ai /coingecko/markets` | $0.00099 |
+| `top posts on r/programming`, `r/rust this week` | `anyapi /reddit.subreddit_posts` | $0.00032 |
 | `weather in Tokyo` | `crawl4ai /open-meteo/forecast` | $0.00095 |
 
 [api/_tools.ts](api/_tools.ts) matches these requests with keyword rules and trims each answer to at most 30 rows of short fields. [api/_monid.ts](api/_monid.ts) makes the call, polls runs that answer 202 and turns failures such as a low balance (402) or a timeout into a short notice instead of an error. To protect the demo's credits, every call carries a `maxCost` that Monid enforces and a 20–25 second timeout. Each server instance starts at most 6 paid calls a minute and 60 an hour, and identical calls share one result for five minutes. Offline copies explain where to try live data.

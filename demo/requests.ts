@@ -61,7 +61,7 @@ export const liveTemplates: {
   },
 ]
 export const liveOffline =
-  'Live data comes from Monid on the hosted demo at openui-console.vercel.app. Try “PRs by octocat”, “weather in Tokyo”, “crypto prices” or “trending rust repos” there.'
+  'Live data comes from Monid on the hosted demo at openui-console.vercel.app. Try “PRs by octocat”, “weather in Tokyo”, “top of r/rust this week” or “trending rust repos” there.'
 export type LocalRequest = { example: Example } | { component: string }
 export const normalize = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, '')
 const names = new Map(Object.keys(catalog).map((name) => [normalize(name), name]))

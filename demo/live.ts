@@ -1,6 +1,6 @@
 import {
   ArrowUpRight,
-  Bitcoin,
+  MessagesSquare,
   CloudSun,
   createElement,
   GitPullRequest,
@@ -53,11 +53,11 @@ const templates: Template[] = [
     prompt: 'Show trending repos on GitHub today',
   },
   {
-    title: 'Top crypto',
-    source: 'CoinGecko',
+    title: 'Top of r/programming',
+    source: 'Reddit',
     draws: 'Bar chart · table',
-    icon: Bitcoin,
-    prompt: 'Show top crypto prices',
+    icon: MessagesSquare,
+    prompt: 'Show the top posts on r/programming today',
   },
 ]
 

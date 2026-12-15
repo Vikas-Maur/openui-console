@@ -72,6 +72,13 @@ it.each([
   ['latest show HN posts', 'hacker-news', { feed: 'show' }],
   ['trending rust repos this week', 'trending-repos', { since: 'weekly', language: 'rust' }],
   ['what is trending on GitHub', 'trending-repos', { since: 'daily', language: '' }],
+  [
+    'Show the top posts on r/programming today',
+    'reddit',
+    { subreddit: 'programming', timeframe: 'day' },
+  ],
+  ['r/Rust this week', 'reddit', { subreddit: 'rust', timeframe: 'week' }],
+  ['best of /r/webdev of all time', 'reddit', { subreddit: 'webdev', timeframe: 'all' }],
   ['crypto prices', 'crypto', { coins: '', currency: 'usd' }],
   ['bitcoin vs ethereum in eur', 'crypto', { coins: 'bitcoin,ethereum', currency: 'eur' }],
   ['weather in New York this week', 'weather', { place: 'New York' }],
@@ -116,6 +123,32 @@ it('trims rows to the useful fields, at most 30, with clipped text and dates', (
     expect(spec.rows(null, {})).toEqual([])
     expect(spec.rows({ rows: 'nope', data: { issues: [1, null] } }, {})).toEqual([])
   }
+})
+
+it('keeps Reddit posts to the useful fields and leaves out adult ones', () => {
+  const post = (i: number, nsfw = false) => ({
+    title: 'Post ' + i,
+    score: 100 - i,
+    numComments: i,
+    author: 'user' + i,
+    url: i % 2 ? 'https://example.com/a' : 'https://www.reddit.com/r/x/comments/1',
+    nsfw,
+    selftext: 'long text',
+  })
+  const rows = tools.reddit.rows({ data: { posts: [post(1), post(2, true), post(3), post(4)] } }, {})
+  expect(rows.map((row) => row.title)).toEqual(['Post 1', 'Post 3', 'Post 4'])
+  expect(rows[0]).toEqual({
+    rank: 1,
+    title: 'Post 1',
+    score: 99,
+    comments: 1,
+    by: 'user1',
+    site: 'example.com',
+  })
+  expect(rows[2].site).toBe('reddit')
+  expect(tools.reddit.title({ subreddit: 'rust', timeframe: 'week' })).toBe('Top of r/rust this week')
+  // A link that only looks like a subreddit is not one.
+  expect(matchTool('see github.com/r/foo')).toBeUndefined()
 })
 
 it('gives the model only the fetched rows, as columns', () => {

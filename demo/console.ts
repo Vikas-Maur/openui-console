@@ -99,7 +99,7 @@ export const ui = createConsoleChat({
     // local template or a short command such as "traffic". "How black holes
     // form" is a question for the model, not the form template.
     const request = text.trim().toLowerCase()
-    // Live data (GitHub PRs, weather, crypto, …) always asks the server.
+    // Live data (GitHub PRs, weather, Reddit, …) always asks the server.
     const data = !!matchTool(text)
     const local =
       /^root\s*=/.test(request) ||

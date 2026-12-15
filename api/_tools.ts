@@ -4,7 +4,7 @@
 // imports `matchTool` too, so requests for live data always reach the server.
 // The network side is in _monid.ts.
 
-export type ToolName = 'github-prs' | 'trending-repos' | 'hacker-news' | 'crypto' | 'weather'
+export type ToolName = 'github-prs' | 'trending-repos' | 'hacker-news' | 'reddit' | 'crypto' | 'weather'
 export interface ToolCall {
   tool: ToolName
   args: Record<string, string>
@@ -131,6 +131,31 @@ export const tools: Record<ToolName, ToolSpec> = {
         })),
     draw: 'a HorizontalBarChart of points for the top 8 stories (titles cut to 24 characters as labels), and a Table with columns rank, title, points, comments',
   },
+  reddit: {
+    provider: 'anyapi',
+    endpoint: '/reddit.subreddit_posts',
+    maxCost: 0.002,
+    timeoutMs: 30000,
+    title: ({ subreddit, timeframe }) => `Top of r/${subreddit} ${spans[timeframe] ?? 'today'}`,
+    subtitle: ({ subreddit }) => `reddit.com/r/${subreddit} · top posts via Monid`,
+    input: ({ subreddit, timeframe }) => ({
+      body: { subreddit, sort: 'top', timeframe, limit: 15, max_cost_usd: 0.002 },
+    }),
+    rows: (output) =>
+      list(output, 'data', 'posts')
+        // A public demo shows no adult posts, whatever the subreddit.
+        .filter((post) => post.nsfw !== true)
+        .slice(0, 12)
+        .map((post, i) => ({
+          rank: i + 1,
+          title: clip(post.title, 90),
+          score: num(post.score, 0),
+          comments: num(post.numComments, 0),
+          by: clip(post.author, 30),
+          site: post.url && !String(post.url).includes('reddit.com') ? host(post.url) : 'reddit',
+        })),
+    draw: 'a HorizontalBarChart of score for the top 8 posts (titles cut to 24 characters as labels), and a Table with columns rank, title, score, comments',
+  },
   crypto: {
     provider: 'crawl4ai',
     endpoint: '/coingecko/markets',
@@ -181,6 +206,16 @@ export const tools: Record<ToolName, ToolSpec> = {
   },
 }
 
+const spans: Record<string, string> = {
+  hour: 'this hour',
+  day: 'today',
+  week: 'this week',
+  month: 'this month',
+  year: 'this year',
+  all: 'of all time',
+}
+const SUBREDDIT = /^[a-z0-9][a-z0-9_]{1,20}$/i
+
 // Names that rarely mean anything else. "sol", "ada" or "avalanche" would.
 const coinIds: Record<string, string> = {
   bitcoin: 'bitcoin',
@@ -218,6 +253,21 @@ export function matchTool(prompt: string, githubUser = ''): ToolCall | undefined
             ? 'best'
             : 'top'
     return { tool: 'hacker-news', args: { feed } }
+  }
+
+  // "r/programming", "top posts on r/rust this week"
+  const subreddit = text.match(/(?:^|[\s(])\/?r\/([a-z0-9_]{2,21})\b/i)?.[1]
+  if (subreddit && SUBREDDIT.test(subreddit)) {
+    const timeframe = /\ball[ -]time\b|\bever\b/.test(lower)
+      ? 'all'
+      : /\byear\b/.test(lower)
+        ? 'year'
+        : /\bmonth\b/.test(lower)
+          ? 'month'
+          : /\bweek\b/.test(lower)
+            ? 'week'
+            : 'day'
+    return { tool: 'reddit', args: { subreddit: subreddit.toLowerCase(), timeframe } }
   }
 
   if (/\btrending\b/.test(lower) && /\b(repos?|repositories|github|projects?)\b/.test(lower)) {
