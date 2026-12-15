@@ -600,3 +600,34 @@ describe('wider drawings', () => {
     expect(stretches('LineChart')).toBe(true)
   })
 })
+
+describe('axis titles', () => {
+  const labels = ['horizon', 'llmfit', 'codex']
+  const series = [{ category: 'Stars Gained', values: [85, 547, 263] }]
+  // The side title is the one drawn turned on its side.
+  const side = (svg: string, text: string) =>
+    [...svg.matchAll(new RegExp(`<text[^>]*>${text}</text>`, 'g'))].some((m) => m[0].includes('rotate'))
+  it('puts a title naming the series on the value axis, whichever prop holds it', () => {
+    const right = chart('HorizontalBarChart', {
+      labels,
+      series,
+      xLabel: 'Stars Gained',
+      yLabel: 'Repo',
+    })!
+    const swapped = chart('HorizontalBarChart', {
+      labels,
+      series,
+      xLabel: 'Repo',
+      yLabel: 'Stars Gained',
+    })!
+    // Horizontal bars measure along the bottom, so the categories are titled at the side.
+    for (const { svg } of [right, swapped]) {
+      expect(side(svg, 'Repo')).toBe(true)
+      expect(side(svg, 'Stars Gained')).toBe(false)
+    }
+    // Vertical bars measure up the side.
+    const bars = chart('BarChart', { labels, series, xLabel: 'Stars Gained', yLabel: 'Repo' })!.svg
+    expect(side(bars, 'Stars Gained')).toBe(true)
+    expect(side(bars, 'Repo')).toBe(false)
+  })
+})

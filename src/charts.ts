@@ -830,6 +830,18 @@ function curvePath(pts: [number, number][], curve: string): string {
   return d
 }
 
+/**
+ * A title that names a series belongs on the value axis, whichever of xLabel
+ * and yLabel the program put it in. Models disagree about which prop names the
+ * horizontal axis of horizontal bars; the series name settles it.
+ */
+function valueTitle(p: Rec, cd: CatData, value: 'xLabel' | 'yLabel'): Rec {
+  const other = value === 'xLabel' ? 'yLabel' : 'xLabel'
+  const names = new Set(cd.series.map((s) => s.name.trim().toLowerCase()))
+  const named = (v: unknown) => typeof v === 'string' && names.has(v.trim().toLowerCase())
+  return named(p[other]) && !named(p[value]) ? { ...p, [value]: p[other], [other]: p[value] } : p
+}
+
 function renderCartesian(
   title: string,
   kind: 'bar' | 'line' | 'area',
@@ -839,6 +851,7 @@ function renderCartesian(
   /** The curve drawn when none is asked for; it goes without saying in the subtitle. */
   plainCurve = 'natural',
 ): ChartRender {
+  p = valueTitle(p, cd, 'yLabel')
   const stacked = kind === 'bar' && variant === 'stacked'
   const n = cd.labels.length
   const S = cd.series.length
@@ -1010,6 +1023,7 @@ function renderCartesian(
 }
 
 function renderHBar(title: string, p: Rec, cd: CatData, variant: string): ChartRender {
+  p = valueTitle(p, cd, 'xLabel')
   const stacked = variant === 'stacked'
   const S = cd.series.length
   const rows = Math.min(cd.labels.length, LIMITS.hbarRows)
