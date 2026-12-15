@@ -26,8 +26,6 @@ const html = read('index.html')
       )
     return '<style>' + css + '</style>'
   })
-  // The demo video is too large to carry. The portable file is the demo.
-  .replace(/\s*<section class="demo"[\s\S]*?<\/section>/, '')
 if (/(?:src|href|poster)="\.\/assets/.test(html)) throw new Error('Unbundled asset in offline build')
 const licenses = [
   '@openuidev/lang-core',

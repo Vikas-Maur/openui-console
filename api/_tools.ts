@@ -15,7 +15,7 @@ export interface ToolSpec {
   endpoint: string
   /** The most one call may cost, in US dollars. Monid refuses a dearer call. */
   maxCost: number
-  /** How long to wait for Monid, polling included. */
+  /** How long to wait for Monid, polling included. GitHub lookups take about 20 seconds. */
   timeoutMs: number
   title(args: ToolCall['args']): string
   subtitle(args: ToolCall['args'], rows: Row[]): string
@@ -58,7 +58,7 @@ export const tools: Record<ToolName, ToolSpec> = {
     provider: 'anyapi',
     endpoint: '/github.search_issues',
     maxCost: 0.003,
-    timeoutMs: 20000,
+    timeoutMs: 40000,
     title: ({ user }) => (user ? `GitHub pull requests by ${user}` : 'GitHub pull requests'),
     subtitle: ({ user, state }, rows) =>
       `${rows.length} ${state ? state + ' ' : ''}public PRs · GitHub search author:${user} via Monid`,
@@ -90,7 +90,7 @@ export const tools: Record<ToolName, ToolSpec> = {
     provider: 'anyapi',
     endpoint: '/github.trending_repositories',
     maxCost: 0.002,
-    timeoutMs: 20000,
+    timeoutMs: 40000,
     title: ({ language }) => `Trending ${language ? language + ' ' : ''}repos on GitHub`,
     subtitle: ({ since }) => `GitHub Trending · ${since} · via Monid`,
     input: ({ language, since }) => ({
@@ -135,7 +135,7 @@ export const tools: Record<ToolName, ToolSpec> = {
     provider: 'crawl4ai',
     endpoint: '/coingecko/markets',
     maxCost: 0.0015,
-    timeoutMs: 20000,
+    timeoutMs: 30000,
     title: ({ coins }) => (coins ? 'Crypto prices' : 'Top crypto by market cap'),
     subtitle: ({ currency }) => `CoinGecko markets in ${currency.toUpperCase()} via Monid`,
     input: ({ coins, currency }) => ({
@@ -159,7 +159,7 @@ export const tools: Record<ToolName, ToolSpec> = {
     provider: 'crawl4ai',
     endpoint: '/open-meteo/forecast',
     maxCost: 0.0015,
-    timeoutMs: 20000,
+    timeoutMs: 30000,
     title: ({ place }) => `Weather in ${place}`,
     subtitle: (_, rows) =>
       `${rows.length}-day forecast for ${rows[0]?.place || 'this place'} · Open-Meteo via Monid`,

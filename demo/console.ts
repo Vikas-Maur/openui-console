@@ -3,6 +3,7 @@ import { catalog, createConsoleChat } from '../src'
 import { componentSource } from './catalog'
 import { examples, type Example } from './examples'
 import { matchTool } from '../api/_tools'
+import { modelText } from './answer'
 import { liveOffline, liveTemplates, replyFor, templates, templateNames, type Reply } from './requests'
 
 const glyphs = {
@@ -24,39 +25,8 @@ async function* chunks(source: string, signal?: AbortSignal) {
 // Requests that match nothing local go to a live model when the page is served
 // with the /api/generate function (on Vercel). Offline copies and the dev
 // server have no endpoint, so they keep the local answer.
-const live = location.protocol === 'https:' || location.protocol === 'http:'
+export const live = location.protocol === 'https:' || location.protocol === 'http:'
 let liveSource = ''
-async function* openui(body: ReadableStream<Uint8Array>) {
-  const reader = body.getReader()
-  const decoder = new TextDecoder()
-  const fence = /^\s*```/
-  let pending = '',
-    all = ''
-  try {
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      pending += decoder.decode(value, { stream: true })
-      const cut = pending.lastIndexOf('\n') + 1
-      if (!cut) continue
-      const lines = pending
-        .slice(0, cut)
-        .split('\n')
-        .filter((line) => !fence.test(line))
-        .join('\n')
-      pending = pending.slice(cut)
-      all += lines
-      if (lines) yield lines
-    }
-    if (pending && !fence.test(pending)) {
-      all += pending
-      yield pending
-    }
-  } finally {
-    liveSource = all.trim()
-    reader.cancel().catch(() => {})
-  }
-}
 async function generate(prompt: string, previous: string, signal: AbortSignal, fix = false) {
   const response = await fetch('/api/generate', {
     method: 'POST',
@@ -75,13 +45,13 @@ async function generate(prompt: string, previous: string, signal: AbortSignal, f
         : data
           ? 'Live data from Monid, drawn by Gemini.'
           : 'Generated live with Gemini.',
-    source: openui(response.body),
+    source: modelText(response.body, (all) => (liveSource = all)),
   }
 }
 let draws = 0,
   typedInConsole = false,
   stateReady = false
-const ui = createConsoleChat({
+export const ui = createConsoleChat({
   onDraw: () => {
     draws++
     if (stateReady) showState()
@@ -113,7 +83,12 @@ const ui = createConsoleChat({
       prompt: templates[name].prompt,
       glyph: glyphs[name],
     })),
-    ...liveTemplates.map(({ title, prompt, glyph }) => ({ label: title, prompt, glyph })),
+    ...liveTemplates.map(({ title, prompt, glyph, finish }) => ({
+      label: title,
+      prompt,
+      glyph,
+      finish,
+    })),
   ],
   async respond(text, previous, signal) {
     const reply: Reply = replyFor(text, previous)
@@ -282,8 +257,11 @@ function showSteps(state: string) {
   }
   return next ?? 'done'
 }
+/** Told the Console's state after every check: closed, other, open or typing. */
+export const consoleWatchers = new Set<(state: string) => void>()
 function showState() {
   const state = consoleState()
+  for (const watch of consoleWatchers) watch(state === 'open' && ui.isActive() ? 'typing' : state)
   const active = ui.isActive()
   const field = ui.editingField()
   const key = state + active + field + showSteps(state)

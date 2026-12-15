@@ -349,6 +349,77 @@ it('says why a pasted program shows nothing', async () => {
   expect(live.svg()).not.toContain('Generated live.')
 })
 
+it('starts a request for the person to finish, and says when it is busy', async () => {
+  let answer = (_: { source: string }) => {}
+  const respond = vi.fn(
+    (_text: string) => new Promise<{ source: string }>((resolve) => (answer = resolve)),
+  )
+  const { ui, svg } = setup(respond)
+  ui.stop()
+  ui.compose('Show the weather in ', 'Type a city and press Enter.')
+  expect(ui.isActive()).toBe(true)
+  expect(svg()).toContain('Type a city and press Enter.')
+  expect(svg()).toContain('Show the weather in')
+  for (const c of 'Tokyo') ui.insert(c)
+  const sent = ui.key('Enter')
+  await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1))
+  expect(respond.mock.calls[0][0]).toBe('Show the weather in Tokyo')
+  expect(ui.isBusy()).toBe(true)
+  answer({ source: 'root = TextContent("Sunny")' })
+  await sent
+  expect(ui.isBusy()).toBe(false)
+  expect(svg()).toContain('Sunny')
+  // A new composition replaces what was typed, and Esc drops it.
+  ui.compose('Show GitHub pull requests by ')
+  for (const c of 'octo') ui.insert(c)
+  ui.compose('Show the weather in ')
+  await ui.key('Escape')
+  await ui.key('Enter')
+  expect(respond).toHaveBeenCalledTimes(1)
+})
+
+it('leaves a template that needs a name in the composer', async () => {
+  const respond = vi.fn(async (_text: string) => ({ source: 'root = TextContent("ok")' }))
+  const finish = 'Type a GitHub handle and press Enter.'
+  const { ui, svg } = setup(respond, {
+    templates: [{ label: 'GitHub PRs by…', prompt: 'Show GitHub pull requests by ', finish }],
+  })
+  ui.start()
+  await ui.key('1')
+  expect(respond).not.toHaveBeenCalled()
+  expect(svg()).toContain(finish)
+  for (const c of 'octocat') ui.insert(c)
+  await ui.key('Enter')
+  expect(respond.mock.calls[0][0]).toBe('Show GitHub pull requests by octocat')
+  // Typing its number does the same.
+  ui.menu()
+  for (const c of '1') ui.insert(c)
+  await ui.key('Enter')
+  expect(respond).toHaveBeenCalledTimes(1)
+  expect(svg()).toContain(finish)
+})
+
+it('keeps the last screen when an answer breaks off', async () => {
+  let fail = false
+  const { ui, svg } = setup((text, previous) =>
+    fail
+      ? {
+          source: (async function* () {
+            yield 'root = Stack([header\n'
+            throw new Error('The model stopped before finishing. Try again.')
+          })(),
+        }
+      : replyFor(text, previous),
+  )
+  await ui.ask('compare laptops')
+  const laptops = ui.source
+  fail = true
+  await ui.ask('something new')
+  expect(ui.source).toBe(laptops)
+  expect(svg()).toContain('Lite 13')
+  expect(svg()).toContain('The model stopped before finishing.')
+})
+
 describe('errors go back to the model', () => {
   // Card's second argument is its variant. Models often give it Stack's order.
   const program = [
@@ -369,6 +440,7 @@ describe('errors go back to the model', () => {
     >
     expect(previous).toBe(program)
     expect(errors.map((e) => e.path)).toEqual(['/variant', '/direction'])
+    expect(request.split('\n')[0]).toBe('The program answers: front page')
     expect(request).toContain('- card = Card: field "/variant" expects one of')
     expect(request).toContain('Card(children: [...], variant?: "card" | "sunk" | "clear", direction?')
     expect(request).toContain('Return only the statements you change')
@@ -389,6 +461,14 @@ describe('errors go back to the model', () => {
     expect(correct).toHaveBeenCalledTimes(1)
     expect(worse.ui.source).toBe(program)
     expect(worse.svg()).toContain('Skipped 2 invalid values in Card')
+  })
+
+  it('does not ask to fix an answer that drew nothing', async () => {
+    const correct = vi.fn(async () => ({ patch: 'root = TextContent("Made up")' }))
+    const { ui, svg } = setup(async () => ({ source: 'root = Nonexistent("x")' }), { correct })
+    await ui.ask('front page')
+    expect(correct).not.toHaveBeenCalled()
+    expect(svg()).toContain('Unknown component')
   })
 
   it('reads a streamed fix to the end and lists at most eight errors', async () => {

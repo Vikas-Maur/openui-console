@@ -8,11 +8,19 @@
 // those. Set MONID_API_KEY, and MONID_GITHUB_USER for whose PRs "my PRs" are.
 import { MonidError, runTool } from './_monid.js'
 import { systemPrompt } from './_prompt.js'
+import { BROKEN_OFF } from './_stream.js'
 import { dataPrompt, matchTool, noticeProgram, tools, type Row } from './_tools.js'
 
 const MAX_PROMPT = 2000
 const MAX_PREVIOUS = 24000
-const DEFAULT_MODEL = 'gemini-3.5-flash-lite'
+// Under load a model turns requests away or stops mid-answer. In tests on
+// 2026-12-15, gemini-3.5-flash-lite failed almost every request while
+// gemini-3.1-flash-lite answered in about 3 seconds, so it goes first and the
+// other one is the fallback.
+const DEFAULT_MODEL = 'gemini-3.1-flash-lite'
+const FALLBACK_MODEL = 'gemini-3.5-flash-lite'
+/** Waits before asking again. Each retry takes the next model in turn. */
+export const RETRY_MS = [1000, 2500]
 
 export async function POST(request: Request): Promise<Response> {
   const key = process.env.GEMINI_API_KEY
@@ -82,14 +90,19 @@ export async function POST(request: Request): Promise<Response> {
         }),
       },
     ).catch(() => undefined)
-  let model = process.env.GEMINI_MODEL || DEFAULT_MODEL
+  const busy = (response?: Response) => !response || response.status === 429 || response.status >= 500
+  // The chosen model, then the default and the fallback, in turn.
+  const models = [...new Set([process.env.GEMINI_MODEL || DEFAULT_MODEL, DEFAULT_MODEL, FALLBACK_MODEL])]
+  let attempt = 0
+  const next = () => models[++attempt % models.length]
+  let model = models[0]
   let upstream = await call(model)
-  if (
-    model !== DEFAULT_MODEL &&
-    !request.signal.aborted &&
-    (!upstream || upstream.status === 429 || upstream.status >= 500)
-  )
-    upstream = await call((model = DEFAULT_MODEL))
+  for (const wait of RETRY_MS) {
+    if (!busy(upstream) || request.signal.aborted) break
+    await upstream?.body?.cancel().catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    upstream = await call((model = next()))
+  }
   if (!upstream?.ok || !upstream.body) {
     const status = upstream?.status === 429 ? 429 : 502
     return text(
@@ -98,36 +111,48 @@ export async function POST(request: Request): Promise<Response> {
     )
   }
 
-  // Server-sent events in, plain OpenUI Lang out.
-  const reader = upstream.body.pipeThrough(new TextDecoderStream()).getReader()
+  // Server-sent events in, plain OpenUI Lang out. Gemini reports a failure,
+  // such as a 503 when it is busy, as an error event inside the 200 stream.
+  // Before the first word, ask once more. After it, a retry would repeat the
+  // answer, so end it with BROKEN_OFF and the page says it broke off.
   const encoder = new TextEncoder()
-  let buffer = ''
+  let source = open(upstream.body),
+    sent = false,
+    retried = false,
+    cancelled = false
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
       for (;;) {
-        const { value, done } = await reader.read()
-        if (done) return controller.close()
-        buffer += value
-        const events = buffer.split(/\r?\n\r?\n/)
-        buffer = events.pop() ?? ''
-        let out = ''
-        for (const event of events) {
-          const data = event
-            .split(/\r?\n/)
-            .filter((line) => line.startsWith('data:'))
-            .map((line) => line.slice(5).trim())
-            .join('')
-          if (!data) continue
-          try {
-            const parts = JSON.parse(data).candidates?.[0]?.content?.parts ?? []
-            for (const part of parts)
-              if (typeof part.text === 'string' && !part.thought) out += part.text
-          } catch {}
+        try {
+          const { value, done } = await source.texts.next()
+          if (cancelled) return
+          if (done) return controller.close()
+          sent = true
+          return controller.enqueue(encoder.encode(value))
+        } catch (error) {
+          if (cancelled) return
+          if (!sent && !retried && !request.signal.aborted) {
+            retried = true
+            await new Promise((resolve) => setTimeout(resolve, 800))
+            const again = cancelled ? undefined : await call((model = next()))
+            if (cancelled) return void again?.body?.cancel().catch(() => {})
+            if (again?.ok && again.body) {
+              source = open(again.body)
+              continue
+            }
+          }
+          // Say the answer broke off. Hosts end an errored stream cleanly.
+          console.warn('Model stream failed:', String(error))
+          controller.enqueue(encoder.encode((sent ? '\n' : '') + BROKEN_OFF + '\n'))
+          return controller.close()
         }
-        if (out) return controller.enqueue(encoder.encode(out))
       }
     },
-    cancel: () => reader.cancel(),
+    // Stop reading Gemini at once, even mid-read.
+    cancel: () => {
+      cancelled = true
+      return source.reader.cancel().catch(() => {})
+    },
   })
   return new Response(stream, {
     headers: {
@@ -137,6 +162,53 @@ export async function POST(request: Request): Promise<Response> {
       ...(data ? { 'x-data': data } : {}),
     },
   })
+}
+
+/** A Gemini event stream: its reader, to cancel, and its text. */
+function open(body: NonNullable<Response['body']>) {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader()
+  return { reader, texts: texts(reader) }
+}
+/** The text of a Gemini event stream. Throws on an error event. */
+async function* texts(reader: ReadableStreamDefaultReader<string>) {
+  let buffer = ''
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return
+      buffer += value
+      const events = buffer.split(/\r?\n\r?\n/)
+      buffer = events.pop() ?? ''
+      let out = ''
+      for (const event of events) {
+        const data = event
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trim())
+          .join('')
+        if (!data) continue
+        let parsed: {
+          error?: { message?: string }
+          candidates?: { content?: { parts?: { text?: unknown; thought?: boolean }[] } }[]
+        }
+        try {
+          parsed = JSON.parse(data)
+        } catch {
+          continue
+        }
+        if (parsed.error) {
+          // Pass on what came before the failure, then fail.
+          if (out) yield out
+          throw new Error(parsed.error.message || 'The model stopped.')
+        }
+        for (const part of parsed.candidates?.[0]?.content?.parts ?? [])
+          if (typeof part.text === 'string' && !part.thought) out += part.text
+      }
+      if (out) yield out
+    }
+  } finally {
+    reader.cancel().catch(() => {})
+  }
 }
 
 const plain = { 'content-type': 'text/plain; charset=utf-8' }

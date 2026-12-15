@@ -68,7 +68,7 @@ The demo answers the six templates, component names and data plots locally, with
 
 ### Live data with Monid
 
-On the hosted demo, some requests fetch real public data through [Monid](https://monid.ai), a pay-per-call data gateway. Gemini then draws only those rows as a chart and a table. Click **My GitHub PRs** or **Hacker News now** on the start screen, or type one of these:
+On the hosted demo, some requests fetch real public data through [Monid](https://monid.ai), a pay-per-call data gateway. Gemini then draws only those rows as a chart and a table. Pick one in the page's **Live data** section, or **GitHub PRs by…** or **Trending repos** on the Console's start screen. A template that needs a name leaves its request in the Console's composer, so you type the handle or city and press Enter. You can also type one of these:
 
 | Ask for | Monid endpoint | Price per call |
 | --- | --- | --- |
@@ -87,7 +87,7 @@ The repository deploys to Vercel as is. [vercel.json](vercel.json) builds the si
 | Environment variable | Value |
 | --- | --- |
 | `GEMINI_API_KEY` | Required. A Google AI Studio key. Without it, free-form requests keep the local answer. |
-| `GEMINI_MODEL` | Optional. Defaults to `gemini-3.5-flash-lite`, which starts streaming in about a second. If another model is busy, the request falls back to the default once. |
+| `GEMINI_MODEL` | Optional. Defaults to `gemini-3.1-flash-lite`, which starts streaming in about a second. A busy model is asked again twice, moving through the chosen model, the default and `gemini-3.5-flash-lite`. An answer the model stops in the middle of ends with a `# openui-console: the model stopped before finishing` comment line, which the page reports. |
 | `MONID_API_KEY` | Optional. A [Monid API key](https://app.monid.ai/access/api-keys) for live data. Without it, live data requests answer with a short notice. |
 | `MONID_GITHUB_USER` | Optional. The GitHub username for "my GitHub PRs". Without it, ask for "PRs by octocat" with a real username. |
 

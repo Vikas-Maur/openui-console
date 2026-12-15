@@ -3,7 +3,9 @@ import { version } from '../package.json'
 import { knot } from './knot'
 import './style.css'
 import { touch } from './touch'
+import { shortcut } from './keys'
 import './console'
+import './live'
 import './gallery'
 
 const install = document.querySelector('button')!
@@ -25,10 +27,6 @@ install.onclick = async () => {
   }
 }
 const keys = document.querySelector('.keys')!
-const mac = /Mac|iPhone|iPad/.test(navigator.platform)
-const firefox = /Firefox\//.test(navigator.userAgent)
-const safari = /Safari\//.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent)
-const shortcut = [mac ? '⌥ Option' : 'Ctrl', mac ? '⌘ Cmd' : 'Shift', firefox ? 'K' : safari ? 'C' : 'J']
 if (!touch) {
   keys.querySelectorAll('kbd').forEach((key, i) => (key.textContent = shortcut[i]))
   keys.setAttribute('aria-label', shortcut.join(' + '))

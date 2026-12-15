@@ -11,7 +11,12 @@ export interface Reply {
   patch?: string
 }
 export interface ChatOptions extends Omit<Options, 'interactive' | 'frameOnly' | 'beforeSnapshot'> {
-  templates?: (ScreenItem & { prompt: string })[]
+  /**
+   * Requests offered on the home screen. With `finish`, choosing one leaves
+   * its prompt in the composer for the person to complete, such as a name
+   * after "by ", and shows `finish` as the instruction.
+   */
+  templates?: (ScreenItem & { prompt: string; finish?: string })[]
   respond: (text: string, previous: string, signal: AbortSignal) => Reply | Promise<Reply>
   /**
    * Send the errors in an answer back to the model that wrote it. Called once
@@ -56,7 +61,7 @@ const clean = (s: string) =>
     .replace(/^[▸▾]\s*/, '')
     .trim()
 const wrap = (index: number, length: number) => (length ? (index + length) % length : -1)
-type Item = ScreenItem & { prompt: string; run?: () => unknown }
+type Item = ScreenItem & { prompt: string; finish?: string; run?: () => unknown }
 /** Something one keypress or a palette entry can do on the current screen. */
 type Target = { id: string; label: string; detail: string; run: () => unknown }
 /** Single digits for up to nine targets, otherwise two digits: 11–19, 21–29… */
@@ -142,7 +147,7 @@ function describeErrors(errors: { code: string; message: string; component?: str
  * The request that sends a program's errors back to the model: each error with
  * the statement it is in, and the signatures of the components involved.
  */
-export function correction(errors: OpenUIError[]): string {
+export function correction(errors: OpenUIError[], request = ''): string {
   const lines = errors.slice(0, 8).map((e) => {
     const where = [e.statementId, e.component].filter(Boolean).join(' = ')
     const text = '- ' + (where ? where + ': ' : '') + e.message.split(' — ')[0]
@@ -154,6 +159,8 @@ export function correction(errors: OpenUIError[]): string {
     .slice(0, 3)
     .map((name) => catalog[name].signature.replace(/\((?:\w+(?: \| )?)+\)\[\]/g, '[...]').slice(0, 400))
   return [
+    // Without the request, a broken program can be too short to say what it was for.
+    ...(request ? ['The program answers: ' + request.replace(/\s+/g, ' ').slice(0, 300)] : []),
     'The Console could not use these parts of the current program:',
     ...lines,
     ...(signatures.length ? ['Signatures:', ...signatures] : []),
@@ -278,7 +285,12 @@ export function createConsoleChat(options: ChatOptions) {
           run: t.run,
         })),
         ...commands.map((name) => ({ label: '/' + name, detail: 'Command', prompt: '/' + name })),
-        ...templates.map((t) => ({ label: t.label, detail: 'Template', prompt: t.prompt })),
+        ...templates.map((t) => ({
+          label: t.label,
+          detail: 'Template',
+          prompt: t.prompt,
+          finish: t.finish,
+        })),
         ...Object.keys(catalog).map((name) => ({ label: name, detail: 'Component', prompt: name })),
       ].filter((t) => clean(t.label).replace(/\s+/g, '').includes(q))
     }
@@ -607,12 +619,17 @@ export function createConsoleChat(options: ChatOptions) {
       return item.run()
     }
     const entry = browsingHistory ? history[index] : undefined
-    if (!entry || entry.prompt !== item.prompt) return ask(item.prompt)
+    if (!entry || entry.prompt !== item.prompt) return useTemplate(item)
     remember({ source: ui.source, prompt, previousPrompt, saved: ui.snapshot() })
     reset()
     previousPrompt = prompt
     prompt = entry.prompt
     ui.render(entry.source)
+  }
+  /** Send a template's request, or leave it in the composer to finish. */
+  function useTemplate(template: Pick<Item, 'prompt' | 'finish'>): Promise<unknown> | void {
+    if (template.finish === undefined) return ask(template.prompt)
+    compose(template.prompt, template.finish)
   }
   /** Show a program as the answer to `request` without asking for one. Back returns here. */
   function show(request: string, source: string) {
@@ -742,7 +759,7 @@ export function createConsoleChat(options: ChatOptions) {
       return
     }
     const shortcut = /^0?[1-9]$/.test(command) && home ? templates[Number(command) - 1] : undefined
-    if (shortcut) return ask(shortcut.prompt)
+    if (shortcut) return useTemplate(shortcut)
     const match = request.match(/^(?:set\s+)?([\w.-]+)\s*(?:=|:|\s+to\s+)\s*(.*)$/i)
     const field = match && ui.frame.controls.find((c) => c.field && clean(c.id) === clean(match[1]))
     if (field && match) return apply(field, match[2])
@@ -789,7 +806,7 @@ export function createConsoleChat(options: ChatOptions) {
     draw()
     let text: Reply['source']
     try {
-      const fix = await options.correct(correction(errors), drawn.source, signal, errors)
+      const fix = await options.correct(correction(errors, prompt), drawn.source, signal, errors)
       text = fix.patch ?? fix.source
       if (text !== undefined && typeof text !== 'string') {
         let all = ''
@@ -849,6 +866,16 @@ export function createConsoleChat(options: ChatOptions) {
           streamingFrom = before
           try {
             await ui.stream(smooth(answer.source, current.signal))
+          } catch (e) {
+            // A stream that breaks off leaves no partial answer. Put back
+            // the screen it was replacing, as the person left it.
+            if (!current.signal.aborted) {
+              ui.render(before.source, before.saved)
+              prompt = before.prompt
+              previousPrompt = before.previousPrompt
+              home = !before.source
+            }
+            throw e
           } finally {
             if (streamingFrom === before) streamingFrom = undefined
           }
@@ -865,7 +892,9 @@ export function createConsoleChat(options: ChatOptions) {
           previousPrompt = before.previousPrompt
         } else {
           remember(before)
-          if (ui.errors.length) {
+          // Only an answer that drew something is worth fixing. One that drew
+          // nothing says so below, and asking again is the better repair.
+          if (ui.errors.length && ui.frame.blocks.length) {
             settle()
             fixed = await correct(current.signal)
             if (current.signal.aborted) return
@@ -1047,6 +1076,18 @@ export function createConsoleChat(options: ChatOptions) {
     probe = true
     draw(true)
   }
+  /**
+   * Start a request for the person to finish: put `text` in the composer with
+   * the cursor at its end, turn the keyboard on and show `note` as the status.
+   * Enter sends it like any typed request.
+   */
+  function compose(text: string, note = '') {
+    stop()
+    reset()
+    draft(text)
+    status = note
+    start()
+  }
   function pause() {
     active = false
     draw(true)
@@ -1179,9 +1220,14 @@ export function createConsoleChat(options: ChatOptions) {
     insert,
     openPalette,
     start,
+    compose,
     pause,
     stop,
     isActive: () => active,
+    /** True while a request is on its way or its answer is streaming. */
+    isBusy: () => busy(),
+    /** What is in the composer. */
+    composerText: () => input,
     /** Return to the previous screen as the person left it. */
     back,
     /** Whether there is a screen to go back to. */

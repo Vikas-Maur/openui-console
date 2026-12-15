@@ -46,13 +46,15 @@ try {
   assert.equal(await page.locator('header button').count(), 1)
   assert.match(await page.innerText('h1'), /Open browser\s+console/)
   assert.deepEqual(
-    await page.locator('kbd').allTextContents(),
+    await page.locator('.keys kbd').allTextContents(),
     process.platform === 'darwin' ? ['⌥ Option', '⌘ Cmd', 'J'] : ['Ctrl', 'Shift', 'J'],
   )
   assert.equal(
     await page.locator('nav a:not(.vote)').getAttribute('href'),
     'https://github.com/Vikas-Maur/openui-console',
   )
+  // A saved copy has no endpoint for live data, so it offers none.
+  assert.equal(await page.locator('.live').isHidden(), true)
   // Every vote link goes to the entry on the leaderboard.
   for (const href of await page
     .locator('a[href*="burnthechat.com"]')

@@ -57,30 +57,24 @@
         <span class="marks" aria-hidden="true"></span>
       </main>
     </div>
-    <section class="demo" id="demo" aria-labelledby="demo-title">
-      <h2 id="demo-title">One minute, <em>in real time</em></h2>
+    <section class="live" id="live" aria-labelledby="live-title">
+      <h2 id="live-title">Live data, <em>in the Console</em></h2>
       <p>
-        Real Chrome, one take, nothing sped up. Templates stream in, a filter updates in place, Gemini
-        answers live and Monid brings in today's trending repositories.
+        Pick one. The Console takes it from there: Monid fetches the data when you ask, Gemini draws it
+        in OpenUI Lang, and it streams in. If it needs a name, type it in the Console and press Enter.
       </p>
-      <video
-        src="/assets/openui-console.mp4"
-        poster="/assets/openui-console-poster.jpg"
-        controls
-        playsinline
-        preload="none"
-        aria-label="A one-minute demo of OpenUI Console in Chrome DevTools"
-      ></video>
-      <p class="ask">
-        Like it?
-        <a
-          href="https://www.burnthechat.com/leaderboard/?project=5e04e110-9ce6-416a-bb10-d0101e15d117&amp;utm_source=x&amp;utm_medium=social&amp;utm_campaign=burn_the_chat&amp;utm_content=5e04e110-9ce6-416a-bb10-d0101e15d117&amp;entry=c593a0dd76f34166bfc6dd2de6ac9675"
-          target="_blank"
-          rel="noreferrer"
-          >Vote for it on Burn the Chat</a
-        >. No sign-in needed.
-      </p>
+      <p class="live-state" role="status" aria-live="polite"></p>
+      <div class="templates"></div>
     </section>
+    <p class="ask">
+      Like it?
+      <a
+        href="https://www.burnthechat.com/leaderboard/?project=5e04e110-9ce6-416a-bb10-d0101e15d117&amp;utm_source=x&amp;utm_medium=social&amp;utm_campaign=burn_the_chat&amp;utm_content=5e04e110-9ce6-416a-bb10-d0101e15d117&amp;entry=c593a0dd76f34166bfc6dd2de6ac9675"
+        target="_blank"
+        rel="noreferrer"
+        >Vote for it on Burn the Chat</a
+      >. No sign-in needed.
+    </p>
     <section class="gallery" aria-labelledby="gallery-title">
       <h2 id="gallery-title">Every component, <em>in the Console</em></h2>
       <p>

@@ -41,20 +41,27 @@ export const templateNames = Object.keys(templates) as Example[]
  * Live data templates. The hosted demo fetches real public data through Monid
  * (api/_tools.ts) and the model draws it. Offline there is no data to show.
  */
-export const liveTemplates = [
+// The same live requests as the page's live data section.
+export const liveTemplates: {
+  title: string
+  prompt: string
+  glyph: 'grid' | 'bars'
+  finish?: string
+}[] = [
   {
-    title: 'My GitHub PRs',
-    prompt: 'Show my GitHub pull requests',
+    title: 'GitHub PRs by…',
+    prompt: 'Show GitHub pull requests by ',
+    finish: 'Type a GitHub handle and press Enter.',
     glyph: 'grid',
   },
   {
-    title: 'Hacker News now',
-    prompt: 'Show the Hacker News front page',
+    title: 'Trending repos',
+    prompt: 'Show trending repos on GitHub today',
     glyph: 'bars',
   },
-] as const
+]
 export const liveOffline =
-  'Live data comes from Monid on the hosted demo at openui-console.vercel.app. Try “my GitHub PRs”, “weather in Tokyo”, “crypto prices”, “Hacker News” or “trending rust repos” there.'
+  'Live data comes from Monid on the hosted demo at openui-console.vercel.app. Try “PRs by octocat”, “weather in Tokyo”, “crypto prices” or “trending rust repos” there.'
 export type LocalRequest = { example: Example } | { component: string }
 export const normalize = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, '')
 const names = new Map(Object.keys(catalog).map((name) => [normalize(name), name]))

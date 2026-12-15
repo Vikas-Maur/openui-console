@@ -496,41 +496,195 @@ kbd {
   }
 }
 
-/* The one-minute demo, between the hero and the gallery. */
-.demo {
+/* Live data templates, between the hero and the gallery. */
+.live {
   padding-top: clamp(56px, 9svh, 120px);
   scroll-margin-top: 16px;
 }
-.demo h2 {
+.live h2 {
   margin: 0;
   font-size: clamp(30px, 3.6vw, 64px);
   font-weight: 480;
   letter-spacing: -0.06em;
 }
-.demo > p {
+.live > p {
   max-width: 62ch;
-  margin: 14px 0 28px;
+  margin: 14px 0 0;
   color: #a8a8a8;
   font-size: clamp(14px, 1.05vw, 18px);
   line-height: 1.5;
 }
-.demo .ask {
-  margin: 18px 0 0;
+.live > p.live-state {
+  max-width: none;
+  min-height: 1.5em;
+  margin: 22px 0 18px;
+  color: #d8d8d8;
+  font:
+    400 13px/1.6 Mono,
+    monospace;
+}
+.live-state::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: #6b6b6b;
+  vertical-align: 1px;
+}
+.live-state[data-state='open']::before,
+.live-state[data-state='typing']::before {
+  background: #4ade80;
+  box-shadow: 0 0 10px #4ade80aa;
+}
+.live-state:empty {
+  visibility: hidden;
+}
+.live-state kbd {
+  min-width: 0;
+  padding: 1px 7px;
+  font-size: 12px;
+  box-shadow: none;
+}
+.live-state b {
+  color: #fff;
+  font-weight: 500;
+}
+.templates {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+  max-width: 1280px;
+}
+@media (min-width: 760px) {
+  .templates {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* One template: what it fetches, the request it starts, and what it draws. */
+.template {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  padding: 20px 22px;
+  border: 1px solid #2a2a2a;
+  border-radius: 14px;
+  background: radial-gradient(120% 90% at 100% 0%, #1c1c1c 0%, transparent 60%), #0f0f0f;
+  cursor: pointer;
+  transition:
+    border-color 150ms,
+    transform 150ms,
+    box-shadow 150ms;
+}
+.template:focus-visible {
+  outline: 2px solid #f6f6f6;
+  outline-offset: 3px;
+}
+.template:hover,
+.template:focus-visible {
+  border-color: #8b8b8b;
+  transform: translateY(-2px);
+  box-shadow: 0 14px 40px #00000080;
+}
+.template.pending,
+.template.active {
+  border-color: #f6f6f6;
+}
+.template .top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 16px;
+}
+.template .top svg {
+  width: 20px;
+  height: 20px;
+  color: #f6f6f6;
+}
+.template .top b {
+  font-weight: 560;
+  letter-spacing: -0.01em;
+}
+.template .source {
+  flex-basis: 100%;
+  padding-left: 30px;
+  color: #8b8b8b;
+  font:
+    400 11px Mono,
+    monospace;
+}
+.template .line {
+  display: block;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: #050505;
+  border: 1px solid #1f1f1f;
+  color: #e8e8e8;
+  font:
+    400 13px/1.5 Mono,
+    monospace;
+  white-space: normal;
+}
+.template .caret {
+  margin-right: 8px;
+  color: #8b8b8b;
+}
+.template .slot {
+  padding: 0 4px;
+  border-bottom: 1px dashed #8b8b8b;
+  color: #8b8b8b;
+}
+.template .cursor {
+  display: inline-block;
+  width: 7px;
+  height: 1.05em;
+  margin-left: 3px;
+  background: #f6f6f6;
+  vertical-align: -2px;
+  animation: blink 1.1s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .template .cursor {
+    animation: none;
+  }
+}
+.template .foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: #8b8b8b;
+  font-size: 13px;
+}
+.template .cta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #f6f6f6;
+  font-weight: 500;
+}
+.template .cta svg {
+  width: 15px;
+  height: 15px;
+}
+.ask {
+  margin: 28px 0 0;
   color: #a8a8a8;
   font-size: clamp(14px, 1.05vw, 18px);
 }
-.demo .ask a {
+.ask a {
   display: inline;
   color: #f6f6f6;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.demo video {
-  display: block;
-  width: 100%;
-  max-width: 1280px;
-  aspect-ratio: 16 / 9;
-  background: #000;
-  border: 1px solid #2a2a2a;
-  border-radius: 14px;
 }
