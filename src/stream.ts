@@ -69,3 +69,37 @@ export function growingText(tail: string): string {
   if (!partial.trim() || !insideProse(partial)) return ''
   return autoClose(partial.trimEnd() + ' ▍').text
 }
+
+/**
+ * Models often give Card the argument order of Stack: `Card(children, "row", "m")`.
+ * Card's second argument is its variant, so the renderer would skip both values.
+ * Read a direction in that place as the direction and gap the model meant.
+ */
+export function cardOrder(program: string): string {
+  if (!program.includes('Card(')) return program
+  let out = '',
+    from = 0,
+    depth = 0
+  // Depths of the open Card calls still before their second argument.
+  const cards: number[] = []
+  for (let i = 0; i < program.length; i++) {
+    const c = program[i]
+    if (c === '"') {
+      while (++i < program.length && program[i] !== '"') if (program[i] === '\\') i++
+    } else if ('([{'.includes(c)) {
+      depth++
+      if (c === '(' && program.endsWith('Card', i) && !/\w/.test(program[i - 5] ?? '')) cards.push(depth)
+    } else if (')]}'.includes(c)) {
+      while (cards.length && cards[cards.length - 1] >= depth) cards.pop()
+      depth--
+    } else if (c === ',' && cards[cards.length - 1] === depth) {
+      cards.pop()
+      const next = program.slice(i + 1).match(/^\s*/)![0].length + i + 1
+      if (/^"(row|column)"/.test(program.slice(next))) {
+        out += program.slice(from, next) + '"card", '
+        from = next
+      }
+    }
+  }
+  return out + program.slice(from)
+}

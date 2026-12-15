@@ -5,7 +5,7 @@ import {
   type RendererView,
   type ToolProviderInput,
 } from '@openuidev/lang-core/runtime'
-import { growingText, pendingStatements } from './stream'
+import { cardOrder, growingText, pendingStatements } from './stream'
 import { layout, type Frame } from './layout'
 import { library } from './library'
 import { printer, type ConsoleTarget, type Mode } from './output'
@@ -82,7 +82,8 @@ export function createConsoleUI(options: Options = {}) {
     }
     return rt
   }
-  function paint(reset = false, program = source) {
+  function paint(reset = false, shown = source) {
+    const program = cardOrder(shown)
     let result = runtime.render(program, streaming)
     // Mount/commit seeds $state and query defaults. Read again before logging:
     // unlike a DOM renderer we cannot take an incorrect first value back.
